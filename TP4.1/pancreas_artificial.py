@@ -25,7 +25,7 @@ def _():
     # [LLM] Apresentação do modelo a partir do enunciado.
     mo.md(r"""
     # TP4 · Exercício 1 — Pâncreas artificial
-    *Lógica Computacional · Versão 0.4*
+    *Lógica Computacional · Versão 0.5*
 
     ## 1. Autómato híbrido
 
@@ -284,6 +284,12 @@ def _():
 
 
 @app.function
+def extrai_traco(s, X):
+    # [LLM] Leitura exata do modelo do solver, comum ao BMC e à indução.
+    return [{nome: s.get_value(v).constant_value() for nome, v in x.items()} for x in X]
+
+
+@app.function
 def bmc(modelo, prop, K):
     # [LLM] R2 — pesquisa incremental adaptada do termóstato.
     if K < 0:
@@ -300,9 +306,7 @@ def bmc(modelo, prop, K):
             except SolverReturnedUnknownResultError as erro:
                 raise RuntimeError(f"BMC inconclusivo (unknown) em k={k}") from erro
             if sat:
-                traco = [{nome: s.get_value(v).constant_value() for nome, v in x.items()}
-                         for x in X]
-                return k, traco
+                return k, extrai_traco(s, X)
             s.pop()
             if k < K:
                 X.append(estado(k + 1))
@@ -311,7 +315,7 @@ def bmc(modelo, prop, K):
 
 
 @app.function
-def valida_traco(traco, P):
+def valida_traco(traco, P, *, exigir_init=True):
     # [LLM] Verificação aritmética exata, sem consultar o solver.
     if not traco:
         return False
@@ -319,7 +323,8 @@ def valida_traco(traco, P):
     d, a, b, ub, uB, rmax, Ls, TB, TS = (
         Fraction(P[k]) for k in ("Delta", "a", "b", "ub", "uB", "rmax", "Ls", "TB", "TS"))
     x = traco[0]
-    if not (x["m"] == basal and x["t"] == 0 and 100 <= x["G"] <= 180 and 0 <= x["I"] <= 20):
+    if exigir_init and not (x["m"] == basal and x["t"] == 0 and
+                            100 <= x["G"] <= 180 and 0 <= x["I"] <= 20):
         return False
     if any(x["m"] not in range(4) or not 0 <= x["r"] <= rmax for x in traco):
         return False
@@ -398,8 +403,9 @@ def _(P, modelo):
               "Para obter um traço, testámos a afirmação auxiliar «BOLUS é inalcançável». "
               f"A primeira violação ocorre em $k={_k}$."),
         tabela_traco(_traco),
-        mo.md("O validador confirmou a inicialização, as entradas e cada transição "
-              "com aritmética exata. A segunda leitura obriga a mudar de modo. "
+        mo.md("A primeira transição é um passo de Euler em BASAL. A segunda é um salto "
+              "instantâneo para BOLUS. As duas transições representam apenas dez minutos "
+              "de tempo físico, apesar de o relógio voltar a zero. O validador aceitou o traço. "
               "Ao substituir esse salto por mais um passo de Euler em BASAL, "
               "o validador rejeitou o traço. Apenas os passos temporizados usam $r$.")
     ])
@@ -408,9 +414,104 @@ def _(P, modelo):
 
 @app.cell(hide_code=True)
 def _():
+    # [LLM] R3 — generalização da indução simples do termóstato.
+    mo.md(r"""
+    ## 4. Segurança para qualquer número de transições
+
+    ### 4.1. Tentativa de indução direta sobre $P(X)\equiv G\geq70$
+
+    O BMC da alínea 3 só considera traços iniciados em $\mathsf I$ e
+    limitados a 20 transições. Para eliminar esse limite, tentamos provar
+    que, após **$k$ estados consecutivos** com $P$, o estado seguinte também
+    satisfaz $P$. Procuramos refutar duas obrigações.
+
+    **Base.** Reutilizamos o BMC até $k-1$ transições. Para cada $0\leq j<k$
+    procuramos uma violação a partir de um estado inicial.
+
+    $$\mathsf I(X_0)\land\bigwedge_{i=0}^{j-1}\mathsf T(X_i,X_{i+1})
+    \land\neg P(X_j)$$
+
+    **Passo indutivo.** Partimos de um estado arbitrário. Assumimos $P$
+    nos primeiros $k$ estados e procuramos uma violação no seguinte.
+
+    $$\left(\bigwedge_{i=0}^{k-1}
+    \left(P(X_i)\land\mathsf T(X_i,X_{i+1})\right)\right)\land\neg P(X_k)$$
+
+    A prova exige `unsat` na base e no passo. Usamos $k=1$ para reproduzir
+    a indução simples do termóstato e $k=2$ para testar se acrescentar
+    um estado à hipótese é suficiente.
+    """)
+    return
+
+
+@app.function
+def k_inducao(modelo, prop, k):
+    # [LLM] R3 — resultados das consultas de refutação e traço do passo.
+    if k < 1:
+        raise ValueError("A indução requer pelo menos uma hipótese.")
+    base = "unsat" if bmc(modelo, prop, k - 1) is None else "sat"
+    estado, _, trans = modelo
+    X = [estado(i) for i in range(k + 1)]
+    with Solver(name="z3") as s:
+        for i in range(k):
+            s.add_assertion(prop(X[i]))
+            s.add_assertion(trans(X[i], X[i + 1]))
+        s.add_assertion(Not(prop(X[k])))
+        try:
+            if s.solve():
+                return base, "sat", extrai_traco(s, X)
+        except SolverReturnedUnknownResultError as erro:
+            raise RuntimeError(f"Passo indutivo inconclusivo (unknown) em k={k}") from erro
+    return base, "unsat", None
+
+
+@app.cell
+def _(P, modelo):
+    # [LLM] Validação numérica das hipóteses, transições e violação final.
+    _linhas = ["| k | Base | Passo indutivo |", "|---|---|---|"]
+    _exemplos = []
+    for _k in (1, 2):
+        _base, _passo, _traco = k_inducao(modelo, lambda x: x["G"] >= Real(70), _k)
+        _linhas.append(f"| {_k} | {_base} | {_passo} |")
+        if _passo == "sat":
+            assert len(_traco) == _k + 1 and valida_traco(_traco, P, exigir_init=False)
+            assert all(x["G"] >= 70 for x in _traco[:-1]) and _traco[-1]["G"] < 70
+            _exemplos.extend([mo.md(f"**Contraexemplo do passo para $k={_k}$**"),
+                              tabela_traco(_traco)])
+            if _k == 1:
+                _x, _y = _traco
+                _exemplos.append(mo.md(
+                    f"Em SUSP, a infusão é zero, mas ainda há {_x['I']} U de insulina ativa. "
+                    f"Com $r={_x['r']}$, em {P['Delta']} minutos a glicose passa de "
+                    f"{_x['G']} para {_y['G']} mg/dL e a insulina desce para {_y['I']} U. "
+                    "O estado de partida satisfaz a hipótese, mas não é inicial, pois a bomba "
+                    "teria de começar em BASAL."))
+    mo.vstack([mo.md("\n".join(_linhas)), *_exemplos])
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    # [LLM] Alcance dos resultados da tentativa direta.
+    mo.md(r"""
+    **Porque falha o passo?** A condição $G\geq70$ não relaciona a glicose
+    atual com a insulina que ainda vai atuar. Mesmo com a bomba suspensa,
+    essa insulina pode fazer descer a glicose abaixo do limiar.
+
+    Nos dois casos, a base passa e o passo falha. O validador confirma as
+    transições, a urgência, as hipóteses e a violação final, sem exigir
+    $\mathsf I(X_0)$. Estes segmentos não demonstram que o controlador
+    consiga atingir os estados de partida a partir da inicialização.
+    A tentativa falhou para $k=1$ e $k=2$. Nada concluímos sobre outros $k$.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
     # [LLM] Referências e registo das contribuições.
     mo.md(r"""
-    **Referências.** Enunciado do TP4.1, «O sistema», R1, R2, «Como testar/validar» e «Notas técnicas»,
+    **Referências.** Enunciado do TP4.1, «O sistema», R1–R3, «Como testar/validar» e «Notas técnicas»,
     e Capítulo 5, *Sistemas Híbridos*, exemplo do termóstato e `cap5_termostato_backend.py`.
 
     | Secção | Contributo da LLM |
@@ -418,6 +519,7 @@ def _():
     | Alínea 1 | Redação, diagrama, dedução das condições e invariantes, exemplo e integração no Marimo. |
     | Alínea 2 | Formulação do FOTS, implementação em pySMT e testes locais com Z3. |
     | Alínea 3 | BMC incremental, validação numérica, apresentação dos traços e interpretação dos resultados. |
+    | Alínea 4.1 | Formulação e implementação da indução direta, validação e interpretação dos contraexemplos. |
 
     **Diálogo utilizado (código complementar)** — [ligação a inserir]
     """)

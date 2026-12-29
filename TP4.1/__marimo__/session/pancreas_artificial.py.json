@@ -1,0 +1,275 @@
+{
+  "version": "1",
+  "metadata": {
+    "marimo_version": "0.26.1",
+    "script_metadata_hash": "d24f608e222beb7610be52a33951bcf9"
+  },
+  "cells": [
+    {
+      "id": "setup",
+      "code_hash": "95ce473095bdc366cbc138f659976472",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "Hbol",
+      "code_hash": "fa92605f7566d844e59d8818b460cbff",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/markdown": "<span class=\"markdown prose dark:prose-invert contents\"><h1 id=\"tp4-exercicio-1-pancreas-artificial\">TP4 \u00b7 Exerc\u00edcio 1 \u2014 P\u00e2ncreas artificial</h1>\n<span class=\"paragraph\"><em>L\u00f3gica Computacional \u00b7 Vers\u00e3o 0.5</em></span>\n<h2 id=\"1-automato-hibrido\">1. Aut\u00f3mato h\u00edbrido</h2>\n<span class=\"paragraph\">A bomba ajusta a infus\u00e3o de insulina <marimo-tex class=\"arithmatex\">||(u||)</marimo-tex> (U/min) a cada leitura.\nO per\u00edodo de amostragem \u00e9 <marimo-tex class=\"arithmatex\">||(\\Delta=10||)</marimo-tex> min. Como a insulina j\u00e1 administrada continua\na atuar ap\u00f3s a suspens\u00e3o, o controlador usa a glicose prevista\n<marimo-tex class=\"arithmatex\">||(G_p=G-\\frac{a}{b}I=G-0{,}4I||)</marimo-tex> para decidir quando suspender a infus\u00e3o.</span>\n<span class=\"paragraph\"><strong>Estado inicial.</strong> O modo \u00e9 BASAL. As vari\u00e1veis cont\u00ednuas s\u00e3o</span>\n<table>\n<thead>\n<tr>\n<th>Vari\u00e1vel</th>\n<th>Significado</th>\n<th>Valor inicial</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td><marimo-tex class=\"arithmatex\">||(G||)</marimo-tex></td>\n<td>Glicose (mg/dL)</td>\n<td><marimo-tex class=\"arithmatex\">||([100,180]||)</marimo-tex></td>\n</tr>\n<tr>\n<td><marimo-tex class=\"arithmatex\">||(I||)</marimo-tex></td>\n<td>Insulina ativa (U)</td>\n<td><marimo-tex class=\"arithmatex\">||([0,20]||)</marimo-tex></td>\n</tr>\n<tr>\n<td><marimo-tex class=\"arithmatex\">||(t||)</marimo-tex></td>\n<td>Rel\u00f3gio do controlador (min)</td>\n<td><marimo-tex class=\"arithmatex\">||(0||)</marimo-tex></td>\n</tr>\n</tbody>\n</table>\n<span class=\"paragraph\">Em cada passo, a entrada de glicose <marimo-tex class=\"arithmatex\">||(r||)</marimo-tex> \u00e9 escolhida de forma n\u00e3o determinista\nem <marimo-tex class=\"arithmatex\">||([0,r_{\\max}]||)</marimo-tex>, com <marimo-tex class=\"arithmatex\">||(r_{\\max}=1{,}2||)</marimo-tex> mg/dL/min. Os coeficientes\n<marimo-tex class=\"arithmatex\">||(a=0{,}02||)</marimo-tex> e <marimo-tex class=\"arithmatex\">||(b=0{,}05||)</marimo-tex> determinam o efeito da insulina na glicose e a\ntaxa de elimina\u00e7\u00e3o da insulina, respetivamente.</span>\n<h3 id=\"modos-e-transicoes-discretas\">Modos e transi\u00e7\u00f5es discretas</h3>\n<span class=\"paragraph\">Cada seta indica a guarda e, quando existe, o <em>reset</em> ap\u00f3s a barra.\nOs <em>jumps</em> s\u00e3o instant\u00e2neos e preservam as vari\u00e1veis sem atualiza\u00e7\u00e3o expl\u00edcita.\nSe v\u00e1rias guardas estiverem ativas, qualquer uma das transi\u00e7\u00f5es correspondentes\npode ocorrer, pois o enunciado n\u00e3o define prioridades.</span></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "MJUe",
+      "code_hash": "a85d01ee7f2cd01e7c2b034ffa466d8c",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "vblA",
+      "code_hash": "bb92a0d2f4deb16b6f5e1b4b5743da7b",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/markdown": "<span class=\"markdown prose dark:prose-invert contents\"><h3 id=\"fluxos-e-discretizacao\">Fluxos e discretiza\u00e7\u00e3o</h3>\n<span class=\"paragraph\">Em BASAL, BOLUS e SUSP, o modo determina a taxa <marimo-tex class=\"arithmatex\">||(u||)</marimo-tex> (respetivamente\n<marimo-tex class=\"arithmatex\">||(u_b=1||)</marimo-tex>, <marimo-tex class=\"arithmatex\">||(u_B=3||)</marimo-tex> e <marimo-tex class=\"arithmatex\">||(0||)</marimo-tex> U/min). Durante um passo\ntemporizado o modo mant\u00e9m-se e aplicamos o m\u00e9todo de Euler.</span>\n<marimo-tex class=\"arithmatex\">||[\n\\begin{aligned}\n\\dot G &amp;= r-aI  &amp; G' &amp;= G+\\Delta(r-aI)\\\\\n\\dot I &amp;= u-bI  &amp; I' &amp;= I+\\Delta(u-bI)\\\\\n\\dot t &amp;= 1     &amp; t' &amp;= t+\\Delta\n\\end{aligned}\n||]</marimo-tex><h3 id=\"invariantes-e-urgencia\">Invariantes e urg\u00eancia</h3>\n<span class=\"paragraph\">Um <strong>invariante de modo</strong> vale em todas as leituras desse modo. A <strong>condi\u00e7\u00e3o\nde evolu\u00e7\u00e3o</strong> permite iniciar um passo de Euler apenas se nenhuma guarda\nde sa\u00edda estiver ativa. Para abreviar, <marimo-tex class=\"arithmatex\">||(D\\equiv I\\geq0\\land t\\geq0||)</marimo-tex>.</span>\n<table>\n<thead>\n<tr>\n<th>Modo</th>\n<th>Fluxo de <marimo-tex class=\"arithmatex\">||(I||)</marimo-tex></th>\n<th>Invariante</th>\n<th>Condi\u00e7\u00e3o de evolu\u00e7\u00e3o na origem</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>BASAL</td>\n<td><marimo-tex class=\"arithmatex\">||(u_b-bI||)</marimo-tex></td>\n<td><marimo-tex class=\"arithmatex\">||(D||)</marimo-tex></td>\n<td><marimo-tex class=\"arithmatex\">||(G_p\\geq L_s\\land 50\\leq G\\leq180||)</marimo-tex></td>\n</tr>\n<tr>\n<td>BOLUS</td>\n<td><marimo-tex class=\"arithmatex\">||(u_B-bI||)</marimo-tex></td>\n<td><marimo-tex class=\"arithmatex\">||(D\\land t\\leq T_B||)</marimo-tex></td>\n<td><marimo-tex class=\"arithmatex\">||(G_p\\geq L_s\\land t&lt;T_B\\land 140&lt;G\\leq300||)</marimo-tex></td>\n</tr>\n<tr>\n<td>SUSP</td>\n<td><marimo-tex class=\"arithmatex\">||(-bI||)</marimo-tex></td>\n<td><marimo-tex class=\"arithmatex\">||(D||)</marimo-tex></td>\n<td><marimo-tex class=\"arithmatex\">||((G\\leq100\\lor t&lt;T_S)\\land 50\\leq G\\leq300||)</marimo-tex></td>\n</tr>\n<tr>\n<td>ALARME</td>\n<td>\u2014</td>\n<td><marimo-tex class=\"arithmatex\">||(D||)</marimo-tex></td>\n<td>Nunca</td>\n</tr>\n</tbody>\n</table>\n<span class=\"paragraph\">Com os par\u00e2metros originais, <marimo-tex class=\"arithmatex\">||(I'=0{,}5I+10u\\geq0||)</marimo-tex> para <marimo-tex class=\"arithmatex\">||(I,u\\geq0||)</marimo-tex>.\nO rel\u00f3gio come\u00e7a em zero, avan\u00e7a, mant\u00e9m-se ou \u00e9 reiniciado.\nEm ALARME, adot\u00e1mos uma auto-transi\u00e7\u00e3o instant\u00e2nea que preserva o estado\npara representar o comportamento absorvente.</span>\n<span class=\"paragraph\">Em BOLUS, <marimo-tex class=\"arithmatex\">||(t||)</marimo-tex> come\u00e7a em zero e atinge exatamente <marimo-tex class=\"arithmatex\">||(T_B=30||)</marimo-tex> porque\n<marimo-tex class=\"arithmatex\">||(\\Delta=10||)</marimo-tex> divide <marimo-tex class=\"arithmatex\">||(T_B||)</marimo-tex>. Nesse instante a sa\u00edda \u00e9 urgente. Se o per\u00edodo\nmudar, a \u00faltima leitura pode ultrapassar <marimo-tex class=\"arithmatex\">||(T_B||)</marimo-tex>. Por isso, <marimo-tex class=\"arithmatex\">||(t\\leq T_B||)</marimo-tex>\n\u00e9 uma consequ\u00eancia dos par\u00e2metros originais e n\u00e3o uma restri\u00e7\u00e3o adicional.\nEm SUSP, <marimo-tex class=\"arithmatex\">||(T_S||)</marimo-tex> \u00e9 um tempo m\u00ednimo de suspens\u00e3o.</span></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "bkHC",
+      "code_hash": "92055a8268d018d475417f27b8e7aca6",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/markdown": "<span class=\"markdown prose dark:prose-invert contents\"><h3 id=\"exemplo-de-basal-para-bolus\">Exemplo \u00b7 De BASAL para BOLUS</h3>\n<span class=\"paragraph\">Em BASAL, com <marimo-tex class=\"arithmatex\">||((G,I,t)=(175,0,0)||)</marimo-tex> e <marimo-tex class=\"arithmatex\">||(r=1||)</marimo-tex>, nenhuma guarda est\u00e1 ativa.\nUm passo de Euler produz <marimo-tex class=\"arithmatex\">||((185,10,10)||)</marimo-tex>. Agora <marimo-tex class=\"arithmatex\">||(G_p=185-0{,}4\\times10=181||)</marimo-tex>,\npelo que <marimo-tex class=\"arithmatex\">||(G&gt;180||)</marimo-tex> e <marimo-tex class=\"arithmatex\">||(G_p\\geq L_s||)</marimo-tex>. A bomba passa imediatamente para BOLUS\ncom <marimo-tex class=\"arithmatex\">||((185,10,0)||)</marimo-tex>.</span>\n<span class=\"paragraph\">Exigir <marimo-tex class=\"arithmatex\">||(G\\leq180||)</marimo-tex> tamb\u00e9m no destino do passo eliminaria a leitura que\ndesencadeia a mudan\u00e7a de modo. \u00c9 por isso que verificamos a urg\u00eancia na origem.</span></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "lEQa",
+      "code_hash": "9bc39231f586760c91d538a57c13482c",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/markdown": "<span class=\"markdown prose dark:prose-invert contents\"><h2 id=\"2-codificacao-do-automato-como-fots\">2. Codifica\u00e7\u00e3o do aut\u00f3mato como FOTS</h2>\n<span class=\"paragraph\">Constru\u00edmos <marimo-tex class=\"arithmatex\">||(\\langle\\mathsf X,\\mathsf I,\\mathsf T\\rangle||)</marimo-tex> em pySMT e usamos\nZ3 para testar as f\u00f3rmulas. A fun\u00e7\u00e3o <code>cria_modelo(P)</code> devolve, por esta ordem,\nas fun\u00e7\u00f5es que criam um estado, definem a inicializa\u00e7\u00e3o e relacionam dois estados.</span>\n<span class=\"paragraph\"><strong>Estado e inicializa\u00e7\u00e3o.</strong> Cada c\u00f3pia <marimo-tex class=\"arithmatex\">||(X_i=(m_i,G_i,I_i,t_i,r_i)||)</marimo-tex> tem um\nmodo inteiro de 0 a 3 e quatro reais. O predicado inicial aplica os limites\nda al\u00ednea 1. Cada <marimo-tex class=\"arithmatex\">||(r_i||)</marimo-tex> \u00e9 livre em <marimo-tex class=\"arithmatex\">||([0,r_{\\max}]||)</marimo-tex>. S\u00f3 o passo de Euler usa\na entrada da origem. As constantes decimais s\u00e3o convertidas de texto em\nfra\u00e7\u00f5es exatas antes de construir as f\u00f3rmulas.</span>\n<span class=\"paragraph\"><strong>Transi\u00e7\u00f5es.</strong> Cada linha de <code>saltos</code> cont\u00e9m a guarda <marimo-tex class=\"arithmatex\">||(g_j||)</marimo-tex> com o modo de\norigem, o destino e o pr\u00f3ximo valor do rel\u00f3gio. Usamos as mesmas guardas\npara decidir quando o tempo pode avan\u00e7ar.</span>\n<marimo-tex class=\"arithmatex\">||[\\mathsf T(X,X')=\\mathrm{Dom}(X)\\land\\mathrm{Dom}(X')\\land\n\\left(\\mathrm{untimed}\\lor\\mathrm{timed}\\right)||]</marimo-tex><span class=\"paragraph\">Os saltos preservam <marimo-tex class=\"arithmatex\">||(G||)</marimo-tex> e <marimo-tex class=\"arithmatex\">||(I||)</marimo-tex>. Um passo temporizado exige\n<marimo-tex class=\"arithmatex\">||(\\neg\\bigvee_j g_j(X)||)</marimo-tex>, mant\u00e9m o modo e aplica Euler. O dom\u00ednio restringe\napenas o modo e a entrada. Os invariantes derivados na al\u00ednea 1 n\u00e3o s\u00e3o\nimpostos como hip\u00f3teses.</span></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "PKri",
+      "code_hash": "1de23ea0a0c218b59fd7b267620ba655",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "Xref",
+      "code_hash": "26d70263f6e474d09a3da743d4bee1ce",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "SFPL",
+      "code_hash": "6248bfa47a7d05bad321c9720951f4d1",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/markdown": "<span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\"><strong>Testes locais.</strong> Passaram as verifica\u00e7\u00f5es da inicializa\u00e7\u00e3o, da entrada e os 12 casos de transi\u00e7\u00e3o. Em cada caso, o Z3 admitiu todos os destinos previstos e excluiu os restantes para <marimo-tex class=\"arithmatex\">||((m',G',I',t')||)</marimo-tex>. O caso BOLUS com <marimo-tex class=\"arithmatex\">||(G=100||)</marimo-tex> e <marimo-tex class=\"arithmatex\">||(I=30||)</marimo-tex> admite tanto SUSP como BASAL.</span></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "BYtC",
+      "code_hash": "2566285f3d0ecba29d1830ba80c3a983",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/markdown": "<span class=\"markdown prose dark:prose-invert contents\"><h2 id=\"3-seguranca-ate-20-transicoes\">3. Seguran\u00e7a at\u00e9 20 transi\u00e7\u00f5es</h2>\n<span class=\"paragraph\">Verificamos separadamente <marimo-tex class=\"arithmatex\">||(G\\geq70||)</marimo-tex> e <marimo-tex class=\"arithmatex\">||(m\\neq\\mathrm{ALARME}||)</marimo-tex>. Para cada\n<marimo-tex class=\"arithmatex\">||(k=0,\\ldots,20||)</marimo-tex>, procuramos um tra\u00e7o que termine numa viola\u00e7\u00e3o de <marimo-tex class=\"arithmatex\">||(P||)</marimo-tex>.</span>\n<marimo-tex class=\"arithmatex\">||[\\mathsf I(X_0)\\land\\bigwedge_{i=0}^{k-1}\\mathsf T(X_i,X_{i+1})\n\\land\\neg P(X_k)||]</marimo-tex><span class=\"paragraph\">Em <marimo-tex class=\"arithmatex\">||(k=0||)</marimo-tex> testamos apenas a inicializa\u00e7\u00e3o. Cada salto e cada passo de Euler\ncontam como uma transi\u00e7\u00e3o. Com <code>push</code> e <code>pop</code>, o solver conserva o prefixo\ne testa temporariamente a nega\u00e7\u00e3o de <marimo-tex class=\"arithmatex\">||(P||)</marimo-tex>. O primeiro <code>sat</code> d\u00e1 um contraexemplo\nde comprimento m\u00ednimo. S\u00f3 devolvemos <code>None</code> ap\u00f3s todos os testes darem\n<code>unsat</code>. Um <code>unknown</code> interrompe a pesquisa com indica\u00e7\u00e3o de <marimo-tex class=\"arithmatex\">||(k||)</marimo-tex>.</span></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "RGSE",
+      "code_hash": "32bdf474f71fccdb067c0b1199370c82",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "Kclp",
+      "code_hash": "4f20249a24e3c177a7c781e7f723a535",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "emfo",
+      "code_hash": "2d6f97d0adefef3f9bdd91473c384b5c",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "Hstk",
+      "code_hash": "73d09b613674aba1d65fbef51b909d27",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "nWHF",
+      "code_hash": "ac3ebbf097df367b2495162c0451d252",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<div style='display: flex;flex: 1;flex-direction: column;justify-content: flex-start;align-items: normal;flex-wrap: nowrap;gap: 0.5rem'><span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\"><strong>G \u2265 70</strong> \u2014 unsat para todos os comprimentos de 0 a 20.</span></span><span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\"><strong>Modo \u2260 ALARME</strong> \u2014 unsat para todos os comprimentos de 0 a 20.</span></span><span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\">Nos tra\u00e7os com at\u00e9 20 transi\u00e7\u00f5es, a glicose nunca desce abaixo de 70 e ALARME \u00e9 inalcan\u00e7\u00e1vel. Para tra\u00e7os mais longos a quest\u00e3o fica em aberto, motivando a prova por indu\u00e7\u00e3o.</span></span></div>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "iLit",
+      "code_hash": "b5d7c63a3d44fa495aac0e6e5c00f296",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<div style='display: flex;flex: 1;flex-direction: column;justify-content: flex-start;align-items: normal;flex-wrap: nowrap;gap: 0.5rem'><span class=\"markdown prose dark:prose-invert contents\"><h3 id=\"teste-do-bmc-e-da-urgencia\">Teste do BMC e da urg\u00eancia</h3>\n<span class=\"paragraph\">Para obter um tra\u00e7o, test\u00e1mos a afirma\u00e7\u00e3o auxiliar \u00abBOLUS \u00e9 inalcan\u00e7\u00e1vel\u00bb. A primeira viola\u00e7\u00e3o ocorre em <marimo-tex class=\"arithmatex\">||(k=2||)</marimo-tex>.</span></span><span class=\"markdown prose dark:prose-invert contents\"><table>\n<thead>\n<tr>\n<th>k</th>\n<th>Modo</th>\n<th>G</th>\n<th>I</th>\n<th>t</th>\n<th>r</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>0</td>\n<td>BASAL</td>\n<td>169</td>\n<td>0</td>\n<td>0</td>\n<td>6/5</td>\n</tr>\n<tr>\n<td>1</td>\n<td>BASAL</td>\n<td>181</td>\n<td>10</td>\n<td>10</td>\n<td>0</td>\n</tr>\n<tr>\n<td>2</td>\n<td>BOLUS</td>\n<td>181</td>\n<td>10</td>\n<td>0</td>\n<td>0</td>\n</tr>\n</tbody>\n</table></span><span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\">A primeira transi\u00e7\u00e3o \u00e9 um passo de Euler em BASAL. A segunda \u00e9 um salto instant\u00e2neo para BOLUS. As duas transi\u00e7\u00f5es representam apenas dez minutos de tempo f\u00edsico, apesar de o rel\u00f3gio voltar a zero. O validador aceitou o tra\u00e7o. Ao substituir esse salto por mais um passo de Euler em BASAL, o validador rejeitou o tra\u00e7o. Apenas os passos temporizados usam <marimo-tex class=\"arithmatex\">||(r||)</marimo-tex>.</span></span></div>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "ZHCJ",
+      "code_hash": "3c541f1f4d1abc2e1fb12151661de945",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/markdown": "<span class=\"markdown prose dark:prose-invert contents\"><h2 id=\"4-seguranca-para-qualquer-numero-de-transicoes\">4. Seguran\u00e7a para qualquer n\u00famero de transi\u00e7\u00f5es</h2>\n<h3 id=\"41-tentativa-de-inducao-direta-sobre-pxequiv-ggeq70\">4.1. Tentativa de indu\u00e7\u00e3o direta sobre <marimo-tex class=\"arithmatex\">||(P(X)\\equiv G\\geq70||)</marimo-tex></h3>\n<span class=\"paragraph\">O BMC da al\u00ednea 3 s\u00f3 considera tra\u00e7os iniciados em <marimo-tex class=\"arithmatex\">||(\\mathsf I||)</marimo-tex> e\nlimitados a 20 transi\u00e7\u00f5es. Para eliminar esse limite, tentamos provar\nque, ap\u00f3s <strong><marimo-tex class=\"arithmatex\">||(k||)</marimo-tex> estados consecutivos</strong> com <marimo-tex class=\"arithmatex\">||(P||)</marimo-tex>, o estado seguinte tamb\u00e9m\nsatisfaz <marimo-tex class=\"arithmatex\">||(P||)</marimo-tex>. Procuramos refutar duas obriga\u00e7\u00f5es.</span>\n<span class=\"paragraph\"><strong>Base.</strong> Reutilizamos o BMC at\u00e9 <marimo-tex class=\"arithmatex\">||(k-1||)</marimo-tex> transi\u00e7\u00f5es. Para cada <marimo-tex class=\"arithmatex\">||(0\\leq j&lt;k||)</marimo-tex>\nprocuramos uma viola\u00e7\u00e3o a partir de um estado inicial.</span>\n<marimo-tex class=\"arithmatex\">||[\\mathsf I(X_0)\\land\\bigwedge_{i=0}^{j-1}\\mathsf T(X_i,X_{i+1})\n\\land\\neg P(X_j)||]</marimo-tex><span class=\"paragraph\"><strong>Passo indutivo.</strong> Partimos de um estado arbitr\u00e1rio. Assumimos <marimo-tex class=\"arithmatex\">||(P||)</marimo-tex>\nnos primeiros <marimo-tex class=\"arithmatex\">||(k||)</marimo-tex> estados e procuramos uma viola\u00e7\u00e3o no seguinte.</span>\n<marimo-tex class=\"arithmatex\">||[\\left(\\bigwedge_{i=0}^{k-1}\n\\left(P(X_i)\\land\\mathsf T(X_i,X_{i+1})\\right)\\right)\\land\\neg P(X_k)||]</marimo-tex><span class=\"paragraph\">A prova exige <code>unsat</code> na base e no passo. Usamos <marimo-tex class=\"arithmatex\">||(k=1||)</marimo-tex> para reproduzir\na indu\u00e7\u00e3o simples do term\u00f3stato e <marimo-tex class=\"arithmatex\">||(k=2||)</marimo-tex> para testar se acrescentar\num estado \u00e0 hip\u00f3tese \u00e9 suficiente.</span></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "ROlb",
+      "code_hash": "ed03aae68a20aefdfd15ba554dfde420",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "qnkX",
+      "code_hash": "0530fbc8f749bdec9cac5ac8085915ee",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<div style='display: flex;flex: 1;flex-direction: column;justify-content: flex-start;align-items: normal;flex-wrap: nowrap;gap: 0.5rem'><span class=\"markdown prose dark:prose-invert contents\"><table>\n<thead>\n<tr>\n<th>k</th>\n<th>Base</th>\n<th>Passo indutivo</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n<td>unsat</td>\n<td>sat</td>\n</tr>\n<tr>\n<td>2</td>\n<td>unsat</td>\n<td>sat</td>\n</tr>\n</tbody>\n</table></span><span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\"><strong>Contraexemplo do passo para <marimo-tex class=\"arithmatex\">||(k=1||)</marimo-tex></strong></span></span><span class=\"markdown prose dark:prose-invert contents\"><table>\n<thead>\n<tr>\n<th>k</th>\n<th>Modo</th>\n<th>G</th>\n<th>I</th>\n<th>t</th>\n<th>r</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>0</td>\n<td>SUSP</td>\n<td>70</td>\n<td>5/2</td>\n<td>0</td>\n<td>0</td>\n</tr>\n<tr>\n<td>1</td>\n<td>SUSP</td>\n<td>139/2</td>\n<td>5/4</td>\n<td>10</td>\n<td>0</td>\n</tr>\n</tbody>\n</table></span><span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\">Em SUSP, a infus\u00e3o \u00e9 zero, mas ainda h\u00e1 5/2 U de insulina ativa. Com <marimo-tex class=\"arithmatex\">||(r=0||)</marimo-tex>, em 10 minutos a glicose passa de 70 para 139/2 mg/dL e a insulina desce para 5/4 U. O estado de partida satisfaz a hip\u00f3tese, mas n\u00e3o \u00e9 inicial, pois a bomba teria de come\u00e7ar em BASAL.</span></span><span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\"><strong>Contraexemplo do passo para <marimo-tex class=\"arithmatex\">||(k=2||)</marimo-tex></strong></span></span><span class=\"markdown prose dark:prose-invert contents\"><table>\n<thead>\n<tr>\n<th>k</th>\n<th>Modo</th>\n<th>G</th>\n<th>I</th>\n<th>t</th>\n<th>r</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>0</td>\n<td>SUSP</td>\n<td>70</td>\n<td>5</td>\n<td>0</td>\n<td>1/10</td>\n</tr>\n<tr>\n<td>1</td>\n<td>SUSP</td>\n<td>70</td>\n<td>5/2</td>\n<td>10</td>\n<td>0</td>\n</tr>\n<tr>\n<td>2</td>\n<td>SUSP</td>\n<td>139/2</td>\n<td>5/4</td>\n<td>20</td>\n<td>0</td>\n</tr>\n</tbody>\n</table></span></div>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "TqIu",
+      "code_hash": "9c191faff854f09fc53100b82abdcd72",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/markdown": "<span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\"><strong>Porque falha o passo?</strong> A condi\u00e7\u00e3o <marimo-tex class=\"arithmatex\">||(G\\geq70||)</marimo-tex> n\u00e3o relaciona a glicose\natual com a insulina que ainda vai atuar. Mesmo com a bomba suspensa,\nessa insulina pode fazer descer a glicose abaixo do limiar.</span>\n<span class=\"paragraph\">Nos dois casos, a base passa e o passo falha. O validador confirma as\ntransi\u00e7\u00f5es, a urg\u00eancia, as hip\u00f3teses e a viola\u00e7\u00e3o final, sem exigir\n<marimo-tex class=\"arithmatex\">||(\\mathsf I(X_0)||)</marimo-tex>. Estes segmentos n\u00e3o demonstram que o controlador\nconsiga atingir os estados de partida a partir da inicializa\u00e7\u00e3o.\nA tentativa falhou para <marimo-tex class=\"arithmatex\">||(k=1||)</marimo-tex> e <marimo-tex class=\"arithmatex\">||(k=2||)</marimo-tex>. Nada conclu\u00edmos sobre outros <marimo-tex class=\"arithmatex\">||(k||)</marimo-tex>.</span></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "Vxnm",
+      "code_hash": "8a8547d4676572c9ef70fc54ebd97247",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/markdown": "<span class=\"markdown prose dark:prose-invert contents\"><span class=\"paragraph\"><strong>Refer\u00eancias.</strong> Enunciado do TP4.1, \u00abO sistema\u00bb, R1\u2013R3, \u00abComo testar/validar\u00bb e \u00abNotas t\u00e9cnicas\u00bb,\ne Cap\u00edtulo 5, <em>Sistemas H\u00edbridos</em>, exemplo do term\u00f3stato e <code>cap5_termostato_backend.py</code>.</span>\n<table>\n<thead>\n<tr>\n<th>Sec\u00e7\u00e3o</th>\n<th>Contributo da LLM</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Al\u00ednea 1</td>\n<td>Reda\u00e7\u00e3o, diagrama, dedu\u00e7\u00e3o das condi\u00e7\u00f5es e invariantes, exemplo e integra\u00e7\u00e3o no Marimo.</td>\n</tr>\n<tr>\n<td>Al\u00ednea 2</td>\n<td>Formula\u00e7\u00e3o do FOTS, implementa\u00e7\u00e3o em pySMT e testes locais com Z3.</td>\n</tr>\n<tr>\n<td>Al\u00ednea 3</td>\n<td>BMC incremental, valida\u00e7\u00e3o num\u00e9rica, apresenta\u00e7\u00e3o dos tra\u00e7os e interpreta\u00e7\u00e3o dos resultados.</td>\n</tr>\n<tr>\n<td>Al\u00ednea 4.1</td>\n<td>Formula\u00e7\u00e3o e implementa\u00e7\u00e3o da indu\u00e7\u00e3o direta, valida\u00e7\u00e3o e interpreta\u00e7\u00e3o dos contraexemplos.</td>\n</tr>\n</tbody>\n</table>\n<span class=\"paragraph\"><strong>Di\u00e1logo utilizado (c\u00f3digo complementar)</strong> \u2014 [liga\u00e7\u00e3o a inserir]</span></span>"
+          }
+        }
+      ],
+      "console": []
+    }
+  ]
+}
