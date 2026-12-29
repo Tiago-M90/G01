@@ -14,6 +14,7 @@ with app.setup:
     # [LLM] R1 — pySMT e domínio dos modos.
     from fractions import Fraction
     from pysmt.shortcuts import And, Equals, Int, Ite, Not, Or, Real, Solver, Symbol
+    from pysmt.exceptions import SolverReturnedUnknownResultError  # [LLM] R2
     from pysmt.typing import INT, REAL
     MODOS = tuple(Int(i) for i in range(4))
     BASAL, BOLUS, SUSP, ALARME = MODOS
@@ -24,7 +25,7 @@ def _():
     # [LLM] Apresentação do modelo a partir do enunciado.
     mo.md(r"""
     # TP4 · Exercício 1 — Pâncreas artificial
-    *Lógica Computacional · Versão 0.3*
+    *Lógica Computacional · Versão 0.4*
 
     ## 1. Autómato híbrido
 
@@ -263,15 +264,160 @@ def _(modelo):
 
 @app.cell(hide_code=True)
 def _():
+    # [LLM] R2 — formulação e interpretação do BMC.
+    mo.md(r"""
+    ## 3. Segurança até 20 transições
+
+    Verificamos separadamente $G\geq70$ e $m\neq\mathrm{ALARME}$. Para cada
+    $k=0,\ldots,20$, procuramos um traço que termine numa violação de $P$.
+
+    $$\mathsf I(X_0)\land\bigwedge_{i=0}^{k-1}\mathsf T(X_i,X_{i+1})
+    \land\neg P(X_k)$$
+
+    Em $k=0$ testamos apenas a inicialização. Cada salto e cada passo de Euler
+    contam como uma transição. Com `push` e `pop`, o solver conserva o prefixo
+    e testa temporariamente a negação de $P$. O primeiro `sat` dá um contraexemplo
+    de comprimento mínimo. Só devolvemos `None` após todos os testes darem
+    `unsat`. Um `unknown` interrompe a pesquisa com indicação de $k$.
+    """)
+    return
+
+
+@app.function
+def bmc(modelo, prop, K):
+    # [LLM] R2 — pesquisa incremental adaptada do termóstato.
+    if K < 0:
+        raise ValueError("O limite deve ser não negativo.")
+    estado, init, trans = modelo
+    X = [estado(0)]
+    with Solver(name="z3") as s:
+        s.add_assertion(init(X[0]))
+        for k in range(K + 1):
+            s.push()
+            s.add_assertion(Not(prop(X[k])))
+            try:
+                sat = s.solve()
+            except SolverReturnedUnknownResultError as erro:
+                raise RuntimeError(f"BMC inconclusivo (unknown) em k={k}") from erro
+            if sat:
+                traco = [{nome: s.get_value(v).constant_value() for nome, v in x.items()}
+                         for x in X]
+                return k, traco
+            s.pop()
+            if k < K:
+                X.append(estado(k + 1))
+                s.add_assertion(trans(X[k], X[k + 1]))
+    return None
+
+
+@app.function
+def valida_traco(traco, P):
+    # [LLM] Verificação aritmética exata, sem consultar o solver.
+    if not traco:
+        return False
+    basal, bolus, susp, alarme = range(4)
+    d, a, b, ub, uB, rmax, Ls, TB, TS = (
+        Fraction(P[k]) for k in ("Delta", "a", "b", "ub", "uB", "rmax", "Ls", "TB", "TS"))
+    x = traco[0]
+    if not (x["m"] == basal and x["t"] == 0 and 100 <= x["G"] <= 180 and 0 <= x["I"] <= 20):
+        return False
+    if any(x["m"] not in range(4) or not 0 <= x["r"] <= rmax for x in traco):
+        return False
+
+    for x, y in zip(traco, traco[1:]):
+        m, G, I, t, r = (x[k] for k in ("m", "G", "I", "t", "r"))
+        gp = G - a / b * I
+        saltos = set()  # Pares admissíveis (modo seguinte, relógio seguinte).
+        if m == alarme or G < 50 or G > 300:
+            saltos.add((alarme, t))
+        if m in (basal, bolus) and gp < Ls:
+            saltos.add((susp, 0))
+        if m == basal and G > 180 and gp >= Ls:
+            saltos.add((bolus, 0))
+        if m == bolus and (t >= TB or G <= 140):
+            saltos.add((basal, t))
+        if m == susp and G > 100 and t >= TS:
+            saltos.add((basal, t))
+
+        if saltos:  # Urgência. O tempo não pode avançar.
+            if (y["m"], y["t"]) not in saltos or y["G"] != G or y["I"] != I:
+                return False
+        else:
+            u = (ub, uB, 0)[m]
+            esperado = (m, G + d * (r - a * I), I + d * (u - b * I), t + d)
+            if (y["m"], y["G"], y["I"], y["t"]) != esperado:
+                return False
+    return True
+
+
+@app.function
+def tabela_traco(traco):
+    # [LLM] Valores exatos, incluindo a entrada associada a cada cópia.
+    nomes = ("BASAL", "BOLUS", "SUSP", "ALARME")
+    linhas = ["| k | Modo | G | I | t | r |", "|---|---|---|---|---|---|"]
+    for i, x in enumerate(traco):
+        linhas.append(f"| {i} | {nomes[x['m']]} | {x['G']} | {x['I']} | {x['t']} | {x['r']} |")
+    return mo.md("\n".join(linhas))
+
+
+@app.cell
+def _(P, modelo):
+    # [LLM] Duas pesquisas distintas com o mesmo FOTS.
+    K = 20
+    hipoglicemia = bmc(modelo, lambda x: x["G"] >= Real(70), K)
+    alarme = bmc(modelo, lambda x: Not(Equals(x["m"], ALARME)), K)
+    _saida = []
+    for _nome, _resultado in [("G ≥ 70", hipoglicemia), ("Modo ≠ ALARME", alarme)]:
+        if _resultado is None:
+            _saida.append(mo.md(f"**{_nome}** — unsat para todos os comprimentos de 0 a {K}."))
+        else:
+            _k, _traco = _resultado
+            assert valida_traco(_traco, P)
+            _saida.extend([mo.md(f"**{_nome}** — primeira violação em k = {_k}."), tabela_traco(_traco)])
+    if hipoglicemia is None and alarme is None:
+        _saida.append(mo.md(f"Nos traços com até {K} transições, a glicose nunca desce "
+                            "abaixo de 70 e ALARME é inalcançável. Para traços mais longos "
+                            "a questão fica em aberto, motivando a prova por indução."))
+    mo.vstack(_saida)
+    return K, alarme, hipoglicemia
+
+
+@app.cell
+def _(P, modelo):
+    # [LLM] Teste positivo e rejeição de um avanço temporal indevido.
+    _k, _traco = bmc(modelo, lambda x: Not(Equals(x["m"], BOLUS)), 2)
+    assert _k == 2 and len(_traco) == 3 and _traco[-1]["m"] == BOLUS.constant_value()
+    assert valida_traco(_traco, P)
+    _x = _traco[1]
+    _d, _a, _b, _u = (Fraction(P[k]) for k in ("Delta", "a", "b", "ub"))
+    _ilegal = dict(_x, G=_x["G"] + _d * (_x["r"] - _a * _x["I"]),
+                   I=_x["I"] + _d * (_u - _b * _x["I"]), t=_x["t"] + _d)
+    assert not valida_traco(_traco[:2] + [_ilegal], P)
+    mo.vstack([
+        mo.md("### Teste do BMC e da urgência\n"
+              "Para obter um traço, testámos a afirmação auxiliar «BOLUS é inalcançável». "
+              f"A primeira violação ocorre em $k={_k}$."),
+        tabela_traco(_traco),
+        mo.md("O validador confirmou a inicialização, as entradas e cada transição "
+              "com aritmética exata. A segunda leitura obriga a mudar de modo. "
+              "Ao substituir esse salto por mais um passo de Euler em BASAL, "
+              "o validador rejeitou o traço. Apenas os passos temporizados usam $r$.")
+    ])
+    return
+
+
+@app.cell(hide_code=True)
+def _():
     # [LLM] Referências e registo das contribuições.
     mo.md(r"""
-    **Referências.** Enunciado do TP4.1, «O sistema», R1 e «Notas técnicas»,
+    **Referências.** Enunciado do TP4.1, «O sistema», R1, R2, «Como testar/validar» e «Notas técnicas»,
     e Capítulo 5, *Sistemas Híbridos*, exemplo do termóstato e `cap5_termostato_backend.py`.
 
     | Secção | Contributo da LLM |
     |---|---|
     | Alínea 1 | Redação, diagrama, dedução das condições e invariantes, exemplo e integração no Marimo. |
     | Alínea 2 | Formulação do FOTS, implementação em pySMT e testes locais com Z3. |
+    | Alínea 3 | BMC incremental, validação numérica, apresentação dos traços e interpretação dos resultados. |
 
     **Diálogo utilizado (código complementar)** — [ligação a inserir]
     """)
