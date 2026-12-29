@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="688" viewBox="0 0 1040 688">
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#28455c"/></marker></defs>
+<rect width="1040" height="688" fill="white"/>
+<g font-family="DejaVu Sans, sans-serif" fill="#19384e" font-size="22" text-anchor="middle">
+<circle cx="64" cy="40" r="8" fill="#28455c"/>
+<text x="375" y="47">G ∈ [100, 180]   ·   I ∈ [0, 20]   ·   t = 0</text>
+<g stroke-width="2.5">
+<rect x="34" y="102" width="230" height="110" rx="18" stroke="#126c71" fill="#e1f4f0"/>
+<rect x="776" y="102" width="230" height="110" rx="18" stroke="#2f6099" fill="#eaf2fe"/>
+<rect x="405" y="370" width="230" height="110" rx="18" stroke="#9e640f" fill="#fff5df"/>
+<rect x="635" y="519" width="212" height="86" rx="18" stroke="#a73c43" fill="#fff0ef"/>
+</g>
+<g font-size="25" font-weight="bold">
+<text x="149" y="146">BASAL</text><text x="891" y="146">BOLUS</text><text x="520" y="414">SUSP</text><text x="741" y="571">ALARME</text>
+</g>
+<text x="149" y="184">u = 1</text><text x="891" y="184">u = 3</text><text x="520" y="452">u = 0</text>
+<g fill="none" stroke="#28455c" stroke-width="2.7" marker-end="url(#a)">
+<path d="M72 40 H149 V99"/>
+<path d="M265 130 H772"/><path d="M775 184 H268"/>
+<path d="M211 213 V310 H463 V366"/>
+<path d="M405 446 H85 V216"/>
+<path d="M891 213 V310 H577 V366"/>
+<path d="M283 565 H631"/><path d="M848 580 H928 Q962 580 962 546 Q962 530 940 530 H851"/>
+</g>
+<text x="520" y="115">G &gt; 180 ∧ Gₚ ≥ Lₛ  /  t := 0</text>
+<text x="520" y="218">t ≥ T<tspan font-size="16" dy="5">B</tspan><tspan dy="-5"> ∨ G ≤ 140</tspan></text>
+<text x="337" y="293">Gₚ &lt; Lₛ  /  t := 0</text><text x="734" y="293">Gₚ &lt; Lₛ  /  t := 0</text>
+<text x="244" y="428">G &gt; 100 ∧ t ≥ T<tspan dy="5" font-size="16">S</tspan></text>
+<path d="M34 500H1006M34 625H1006" stroke="#afc0c9" stroke-width="1.5"/>
+<text x="155" y="555" font-size="20" font-weight="bold">De qualquer modo</text><text x="155" y="582" font-size="20" font-weight="bold">operacional</text>
+<text x="453" y="550">G &lt; 50 ∨ G &gt; 300</text>
+<text x="916" y="610" font-size="18">Preservação</text>
+<text x="520" y="665" font-size="20">Gₚ = G − 0,4 I      •      Lₛ = 90      •      T<tspan dy="5" font-size="15">B</tspan><tspan dy="-5"> = T</tspan><tspan dy="5" font-size="15">S</tspan><tspan dy="-5"> = 30 min      •      Δ = 10 min</tspan></text>
+</g></svg>
