@@ -5,7 +5,7 @@
 
 import marimo
 
-__generated_with = "0.25.2"
+__generated_with = "0.26.1"
 app = marimo.App(width="medium")
 
 with app.setup:
@@ -25,16 +25,16 @@ def _():
     # [LLM] Apresentação do modelo a partir do enunciado.
     mo.md(r"""
     # TP4 · Exercício 1 — Pâncreas artificial
-    *Lógica Computacional · Versão 0.8*
+    *Lógica Computacional · Versão 1.0 final*
 
     ## 1. Autómato híbrido
 
-    A bomba ajusta a infusão de insulina $u$ (U/min) a cada leitura.
-    O período de amostragem é $\Delta=10$ min. Como a insulina já administrada continua
-    a atuar após a suspensão, o controlador usa a glicose prevista
-    $G_p=G-\frac{a}{b}I=G-0{,}4I$ para decidir quando suspender a infusão.
+    Queremos verificar se a bomba evita a hipoglicemia ($G<70$) e a entrada em
+    ALARME. A cada $\Delta=10$ minutos, o controlador ajusta a infusão $u$ (U/min).
+    A insulina já administrada continua a atuar após a suspensão. Para antecipar
+    esse efeito, usamos a glicose prevista $G_p=G-\frac{a}{b}I=G-0{,}4I$.
 
-    **Estado inicial.** O modo é BASAL. As variáveis contínuas são
+    **Estado inicial em BASAL**
 
     | Variável | Significado | Valor inicial |
     |---|---|---|
@@ -42,19 +42,17 @@ def _():
     | $I$ | Insulina ativa (U) | $[0,20]$ |
     | $t$ | Relógio do controlador (min) | $0$ |
 
-    Em cada passo, a entrada de glicose $r$ é escolhida de forma não determinista
-    em $[0,r_{\max}]$, com $r_{\max}=1{,}2$ mg/dL/min. Os coeficientes
-    $a=0{,}02$ e $b=0{,}05$ determinam o efeito da insulina na glicose e a
-    taxa de eliminação da insulina, respetivamente.
+    A entrada de glicose $r\in[0,1{,}2]$ mg/dL/min é não determinista em cada passo.
+    Os parâmetros $a=0{,}02$ e $b=0{,}05$ representam o efeito da insulina na
+    glicose e a taxa de eliminação da insulina, respetivamente.
 
     ### Modos e transições discretas
 
     Cada seta indica a guarda e, quando existe, o *reset* após a barra.
-    Os *jumps* são instantâneos e preservam as variáveis sem atualização explícita.
+    Os *jumps* são instantâneos. Preservam $G$, $I$ e, salvo *reset*, $t$.
     Se várias guardas estiverem ativas, qualquer uma das transições correspondentes
     pode ocorrer, pois o enunciado não define prioridades.
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -62,7 +60,6 @@ def _():
     # [LLM] Diagrama e integração no Marimo.
     mo.image(Path(__file__).with_name("automato_pancreas.svg"), width="100%",
              alt="Modos, guardas e resets do pâncreas artificial")
-    return
 
 
 @app.cell(hide_code=True)
@@ -71,9 +68,8 @@ def _():
     mo.md(r"""
     ### Fluxos e discretização
 
-    Em BASAL, BOLUS e SUSP, o modo determina a taxa $u$ (respetivamente
-    $u_b=1$, $u_B=3$ e $0$ U/min). Durante um passo
-    temporizado o modo mantém-se e aplicamos o método de Euler.
+    Em BASAL, BOLUS e SUSP, $u$ vale, respetivamente, $u_b=1$, $u_B=3$ e $0$ U/min.
+    Cada passo de Euler mantém o modo.
 
     $$
     \begin{aligned}
@@ -97,17 +93,14 @@ def _():
     | ALARME | — | $D$ | Nunca |
 
     Com os parâmetros originais, $I'=0{,}5I+10u\geq0$ para $I,u\geq0$.
-    O relógio começa em zero, avança, mantém-se ou é reiniciado.
-    Em ALARME, adotámos uma auto-transição instantânea que preserva o estado
-    para representar o comportamento absorvente.
+    O relógio nunca se torna negativo. Em ALARME, um salto para
+    o próprio modo preserva $G,I,t$ e impede o regresso aos modos operacionais.
 
-    Em BOLUS, $t$ começa em zero e atinge exatamente $T_B=30$ porque
-    $\Delta=10$ divide $T_B$. Nesse instante a saída é urgente. Se o período
-    mudar, a última leitura pode ultrapassar $T_B$. Por isso, $t\leq T_B$
-    é uma consequência dos parâmetros originais e não uma restrição adicional.
-    Em SUSP, $T_S$ é um tempo mínimo de suspensão.
+    Se BOLUS não terminar antes, o relógio atinge $T_B=30$ porque $\Delta=10$
+    divide $T_B$. A saída é então urgente. O limite é derivado, pois outro
+    período de amostragem poderia fazer o relógio ultrapassá-lo.
+    Em SUSP, $T_S$ indica o tempo mínimo para regressar a BASAL.
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -124,7 +117,6 @@ def _():
     Exigir $G\leq180$ também no destino do passo eliminaria a leitura que
     desencadeia a mudança de modo. É por isso que verificamos a urgência na origem.
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -133,15 +125,15 @@ def _():
     mo.md(r"""
     ## 2. Codificação do autómato como FOTS
 
-    Construímos $\langle\mathsf X,\mathsf I,\mathsf T\rangle$ em pySMT e usamos
-    Z3 para testar as fórmulas. A função `cria_modelo(P)` devolve, por esta ordem,
-    as funções que criam um estado, definem a inicialização e relacionam dois estados.
+    Seguindo o termóstato do Capítulo 5, representamos o FOTS
+    $\langle\mathsf X,\mathsf I,\mathsf T\rangle$ em pySMT. A função `cria_modelo(P)`
+    devolve `estado`, `init` e `trans`. Usamos Z3 para resolver as fórmulas.
 
-    **Estado e inicialização.** Cada cópia $X_i=(m_i,G_i,I_i,t_i,r_i)$ tem um
-    modo inteiro de 0 a 3 e quatro reais. O predicado inicial aplica os limites
-    da alínea 1. Cada $r_i$ é livre em $[0,r_{\max}]$. Só o passo de Euler usa
-    a entrada da origem. As constantes decimais são convertidas de texto em
-    frações exatas antes de construir as fórmulas.
+    **Estado.** Em $X_i=(m_i,G_i,I_i,t_i,r_i)$, um inteiro entre 0 e 3 identifica
+    um único modo (BASAL, BOLUS, SUSP, ALARME), sem combinar indicadores booleanos.
+    Os outros valores são reais. Cada $r_i$ é livre em $[0,r_{\max}]$. Só Euler usa a entrada da origem.
+    Convertemos os decimais de texto para frações exatas, sem arredondamento.
+    A inicialização segue os intervalos da alínea 1.
 
     **Transições.** Cada linha de `saltos` contém a guarda $g_j$ com o modo de
     origem, o destino e o próximo valor do relógio. Usamos as mesmas guardas
@@ -150,12 +142,10 @@ def _():
     $$\mathsf T(X,X')=\mathrm{Dom}(X)\land\mathrm{Dom}(X')\land
     \left(\mathrm{untimed}\lor\mathrm{timed}\right)$$
 
-    Os saltos preservam $G$ e $I$. Um passo temporizado exige
-    $\neg\bigvee_j g_j(X)$, mantém o modo e aplica Euler. O domínio restringe
-    apenas o modo e a entrada. Os invariantes derivados na alínea 1 não são
-    impostos como hipóteses.
+    Para manter a urgência, `timed` exige $\neg\bigvee_j g_j(X)$ antes de aplicar
+    Euler. O domínio restringe apenas o modo e a entrada. Os limites deduzidos
+    na alínea 1 não são impostos como hipóteses.
     """)
-    return
 
 
 @app.function
@@ -219,7 +209,7 @@ def _():
 
 @app.cell
 def _(modelo):
-    # [LLM] Testes locais com sucessores calculados independentemente.
+    # [LLM] Sucessores calculados pelas equações, independentemente do solver.
     _estado, _init, _trans = modelo
     _X, _Y = _estado(0), _estado(1)
     _T = _trans(_X, _Y)
@@ -255,11 +245,10 @@ def _(modelo):
                 assert _s.is_sat(And(_passo, _destino)), _origem
             assert not _s.is_sat(And(_passo, Not(Or(_previstos)))), _origem
 
-    mo.md(f"**Testes locais.** Passaram as verificações da inicialização, da entrada "
-          f"e os {len(_casos)} casos de transição. Em cada caso, o Z3 admitiu "
-          "todos os destinos previstos e excluiu os restantes para $(m',G',I',t')$. "
-          "O caso BOLUS com $G=100$ e $I=30$ admite tanto SUSP como BASAL.")
-    return
+    mo.md(f"**Testes locais.** A inicialização, as entradas e os {len(_casos)} casos "
+          "passaram. Para cada origem, o Z3 admitiu exatamente os destinos previstos "
+          "para $(m',G',I',t')$. Em BOLUS com $G=100$ e $I=30$, tanto SUSP como "
+          "BASAL são possíveis.")
 
 
 @app.cell(hide_code=True)
@@ -274,13 +263,11 @@ def _():
     $$\mathsf I(X_0)\land\bigwedge_{i=0}^{k-1}\mathsf T(X_i,X_{i+1})
     \land\neg P(X_k)$$
 
-    Em $k=0$ testamos apenas a inicialização. Cada salto e cada passo de Euler
-    contam como uma transição. Com `push` e `pop`, o solver conserva o prefixo
-    e testa temporariamente a negação de $P$. O primeiro `sat` dá um contraexemplo
-    de comprimento mínimo. Só devolvemos `None` após todos os testes darem
-    `unsat`. Um `unknown` interrompe a pesquisa com indicação de $k$.
+    Em $k=0$ só procuramos uma violação inicial. Contamos saltos e passos de Euler.
+    Com `push` e `pop`, reutilizamos o prefixo e retiramos apenas a negação de $P$.
+    O primeiro `sat` dá o traço mais curto. Se todas as consultas derem `unsat`,
+    devolvemos `None`. Um `unknown` interrompe a pesquisa e identifica $k$.
     """)
-    return
 
 
 @app.function
@@ -356,6 +343,14 @@ def valida_traco(traco, P, *, exigir_init=True):
 
 
 @app.function
+def valor_leitura(v):
+    # [LLM] Não arredondar uma leitura para o limiar que acabou de cruzar.
+    if v < 70 <= round(v, 3) or v < 72 <= round(v, 3):
+        return str(v)
+    return f"{v:.3f}".replace(".", ",")
+
+
+@app.function
 def tabela_traco(traco, *, tempo=False, gp=None):
     # [LLM] Só os avanços positivos de t contribuem para o tempo físico.
     nomes = ("BASAL", "BOLUS", "SUSP", "ALARME")
@@ -369,8 +364,7 @@ def tabela_traco(traco, *, tempo=False, gp=None):
     for i, x in enumerate(traco):
         valores = [i, nomes[x["m"]], x["G"], x["I"], x["t"], x["r"]]
         if gp is not None:
-            # Na alínea 6 as frações podem ser longas. Só a apresentação é arredondada.
-            valores[2:] = [f"{float(v):.3f}".replace(".", ",") for v in (*valores[2:], gp[i])]
+            valores[2:] = [valor_leitura(v) for v in (*valores[2:], gp[i])]
         if tempo:
             if i:
                 minutos += max(0, x["t"] - traco[i-1]["t"])
@@ -398,7 +392,7 @@ def _(P, modelo):
                             "abaixo de 70 e ALARME é inalcançável. Para traços mais longos "
                             "a questão fica em aberto, motivando a prova por indução."))
     mo.vstack(_saida)
-    return K, alarme, hipoglicemia
+    return (K,)
 
 
 @app.cell
@@ -417,13 +411,10 @@ def _(P, modelo):
               "Para obter um traço, testámos a afirmação auxiliar «BOLUS é inalcançável». "
               f"A primeira violação ocorre em $k={_k}$."),
         tabela_traco(_traco),
-        mo.md("A primeira transição é um passo de Euler em BASAL. A segunda é um salto "
-              "instantâneo para BOLUS. As duas transições representam apenas dez minutos "
-              "de tempo físico, apesar de o relógio voltar a zero. O validador aceitou o traço. "
-              "Ao substituir esse salto por mais um passo de Euler em BASAL, "
-              "o validador rejeitou o traço. Apenas os passos temporizados usam $r$.")
+        mo.md("O passo de Euler em BASAL demora dez minutos. O salto imediato para "
+              "BOLUS reinicia o relógio. O validador numérico aceitou o traço e rejeitou "
+              "a substituição do salto por outro passo de Euler, que violaria a urgência.")
     ])
-    return
 
 
 @app.cell(hide_code=True)
@@ -434,10 +425,8 @@ def _():
 
     ### 4.1. Tentativa de indução direta sobre $P(X)\equiv G\geq70$
 
-    O BMC da alínea 3 só considera traços iniciados em $\mathsf I$ e
-    limitados a 20 transições. Para eliminar esse limite, tentamos provar
-    que, após **$k$ estados consecutivos** com $P$, o estado seguinte também
-    satisfaz $P$. Procuramos refutar duas obrigações.
+    Para ultrapassar o limite do BMC, tentamos provar que $P$ se mantém
+    após **$k$ estados consecutivos** que satisfazem $P$.
 
     **Base.** Reutilizamos o BMC até $k-1$ transições. Para cada $0\leq j<k$
     procuramos uma violação a partir de um estado inicial.
@@ -455,7 +444,6 @@ def _():
     a indução simples do termóstato e $k=2$ para testar se acrescentar
     um estado à hipótese é suficiente.
     """)
-    return
 
 
 @app.function
@@ -501,24 +489,18 @@ def _(P, modelo):
                     "O estado de partida satisfaz a hipótese, mas não é inicial, pois a bomba "
                     "teria de começar em BASAL."))
     mo.vstack([mo.md("\n".join(_linhas)), *_exemplos])
-    return
 
 
 @app.cell(hide_code=True)
 def _():
     # [LLM] Alcance dos resultados da tentativa direta.
     mo.md(r"""
-    **Porque falha o passo?** A condição $G\geq70$ não relaciona a glicose
-    atual com a insulina que ainda vai atuar. Mesmo com a bomba suspensa,
-    essa insulina pode fazer descer a glicose abaixo do limiar.
-
-    Nos dois casos, a base passa e o passo falha. O validador confirma as
-    transições, a urgência, as hipóteses e a violação final, sem exigir
-    $\mathsf I(X_0)$. Estes segmentos não demonstram que o controlador
-    consiga atingir os estados de partida a partir da inicialização.
-    A tentativa falhou para $k=1$ e $k=2$. Nada concluímos sobre outros $k$.
+    **Porque falha o passo?** $G\geq70$ não relaciona a glicose atual com a
+    insulina que ainda vai atuar. Para $k=1,2$ a base passa, mas o passo falha.
+    Validamos as hipóteses, as transições e a violação final sem exigir
+    $\mathsf I(X_0)$. Estes segmentos não provam que o estado de partida seja
+    alcançável, nem permitem concluir que a indução falha para qualquer $k$.
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -527,8 +509,7 @@ def _():
     mo.md(r"""
     ### 4.2. Invariante indutivo para as duas propriedades
 
-    A glicose prevista inclui o efeito da insulina ativa. Seguindo a pista do
-    enunciado, substituímos as equações de Euler em $G_p'=G'-\frac ab I'$.
+    Para incorporar o efeito da insulina, substituímos as equações de Euler em $G_p'=G'-\frac ab I'$.
 
     $$
     \begin{aligned}
@@ -560,7 +541,6 @@ def _():
     pois uma leitura mais alta obrigaria a um salto. Assim, $G_p'\leq180+8=188$.
     Em BOLUS, $G_p$ nunca aumenta. Falta justificar este limite em SUSP.
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -590,18 +570,19 @@ def _():
     \end{aligned}
     $$
 
-    **Inicialização.** Em BASAL, $0\leq I\leq20$ e
+    **Inicialização.** No estado inicial em BASAL, $0\leq I\leq20$ e
     $100-0{,}4\times20=92\leq G_p\leq180$. A condição de SUSP não se aplica.
 
-    **Preservação e segurança.** Os passos de Euler preservam os limites acima
-    e mantêm o modo. Os saltos preservam $G$ e $I$, e cada entrada em SUSP
-    estabelece a condição do relógio. Como $70\leq G\leq188+24=212$,
-    a guarda $G<50\lor G>300$ é falsa. Incluímos $m\neq\mathrm{ALARME}$ para
-    excluir estados que já estão em ALARME. A prova evita circularidade
-    ao verificar que começamos em BASAL e que nenhum salto a partir de
-    um estado que satisfaz o invariante pode entrar em ALARME.
+    **Preservação e segurança.** Euler mantém o modo e os limites acima.
+    Os saltos preservam $G,I$ e estabelecem a condição do relógio ao entrar em
+    SUSP. Como $70\leq G\leq188+24=212$, a guarda de ALARME é falsa.
+    Incluir $m\neq\mathrm{ALARME}$ não é circular. Partimos de BASAL e
+    demonstramos que nenhuma transição pode introduzir ALARME.
+
+    Procuramos refutar $\mathsf I\Rightarrow\mathrm{Inv}$,
+    $\mathrm{Inv}\land\mathsf T\Rightarrow\mathrm{Inv}'$ e
+    $\mathrm{Inv}\Rightarrow P$ para cada uma das duas propriedades.
     """)
-    return
 
 
 @app.function
@@ -654,9 +635,8 @@ def _(P, modelo):
     elif "unknown" in provas.values():
         _conclusao = "Pelo menos uma consulta foi inconclusiva. A prova ficou em aberto."
     else:
-        _conclusao = ("Todas as refutações deram **unsat**. Por indução, em qualquer "
-                      "estado alcançável, $G ≥ 70$ e o modo ALARME é inalcançável, "
-                      "sem limite no número de transições.")
+        _conclusao = ("As quatro consultas deram **unsat**. Por indução, todos os estados "
+                      "alcançáveis satisfazem $G\\geq70$ e o modo ALARME é inalcançável.")
     mo.md("\n".join(_linhas) + "\n\n" + _conclusao)
     return inv, provas
 
@@ -675,14 +655,11 @@ def _():
       \bigwedge_{i=0}^{k-1}\mathsf T(X_i,X_{i+1})\land
       \bigwedge_{i=0}^{k}(G_i>180).$$
 
-    No BMC da alínea 3 testávamos uma violação no último estado. Agora
-    conservamos $G>180$ em **todos** os estados do prefixo e testamos a
-    leitura seguinte sem fixar os valores de $r$. Ao primeiro `unsat`,
-    nenhum traço mais longo é possível, pois teria de conter esse prefixo.
-    Retiramos só a última condição $G>180$ para obter, na mesma execução,
-    o prefixo máximo e a primeira leitura de recuperação.
+    Exigimos $G>180$ em **todos** os estados, sem fixar as entradas. O primeiro
+    `unsat` exclui qualquer traço mais longo, que teria de conter esse prefixo.
+    Retiramos apenas a última condição $G>180$ para obter o traço máximo
+    e a primeira leitura de recuperação.
     """)
-    return
 
 
 @app.function
@@ -737,7 +714,6 @@ def _(P):
               f"com $G={recuperacao['G']}$. Esta última leitura fica fora da tabela. "
               "A entrada da última linha é usada no passo que conduz à recuperação.")
     ])
-    return P5, k5, n5, recuperacao, traco5
 
 
 @app.cell(hide_code=True)
@@ -746,23 +722,20 @@ def _():
     mo.md(r"""
     ### Porque é este o pior caso em minutos?
 
-    O limite $I\leq60$ mantém-se, pois $I$ começa em zero e a dinâmica é a mesma.
-    Enquanto $G>180$, temos $G_p=G-0{,}4I>156$, o que exclui a suspensão.
-    Em BASAL, a guarda de entrada em BOLUS está então ativa. Assim, o tempo
-    só avança em BOLUS, onde $G_p'-G_p=10r-12\leq-7$. Como $G_p$ começa
-    em 210 e os saltos o preservam, $G\leq210+24=234$, excluindo o alarme.
+    Como $I$ começa em zero e a dinâmica se mantém, $I\leq60$.
+    Enquanto $G>180$, temos $G_p>156$, o que exclui SUSP. Em BASAL, a
+    entrada em BOLUS é urgente. O tempo só avança em BOLUS, onde
+    $G_p'-G_p=10r-12\leq-7$. Partimos de $G_p=210$ e os saltos preservam-no.
+    Assim, $G\leq210+24=234$, excluindo o alarme por glicose elevada.
 
-    Aos 30 e aos 60 minutos, o fim de BOLUS obriga a passar para BASAL.
-    A glicose ainda elevada força o regresso imediato a BOLUS, com reset
-    de $t$. Estes quatro saltos não consomem tempo. Contamos um passo
-    temporizado sempre que $t'>t$.
+    Aos 30 e 60 minutos, o controlador sai de BOLUS e regressa imediatamente
+    porque $G>180$. Estes quatro saltos não consomem tempo. Só contamos
+    passos com $t'>t$.
 
-    Após $n$ passos temporizados, $G\leq210-7n+24$. Com oito passos,
-    $G\leq178$. Logo, nenhum traço pode manter $G>180$ na oitava leitura
-    após a refeição. O traço apresentado atinge sete passos, provando o máximo.
-    A amostragem só permite situar a passagem pelo limiar entre as duas leituras.
+    Após $n$ passos temporizados, $G\leq210-7n+24$. Com oito passos, $G\leq178$.
+    O traço atinge sete passos acima de 180, o máximo possível. Só observamos
+    as leituras e não conhecemos o instante exato da passagem pelo limiar.
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -775,7 +748,6 @@ def _():
     $L_s$ no controlador e testamos o **mesmo invariante** da alínea 4,
     incluindo a condição $G_p\leq90+1{,}2t$ em SUSP.
     """)
-    return
 
 
 @app.cell
@@ -801,26 +773,22 @@ def _(K, P, inv, provas):
     _s = next(i for i, x in enumerate(traco6) if x["m"] == SUSP.constant_value())
     _fim = traco6[-1]
 
-    def _valor(v):
-        return f"{float(v):.3f}".replace(".", ",")
-
     mo.vstack([
         mo.md("\n".join(_linhas)),
-        mo.md("A preservação falha. Um estado que satisfaz o invariante pode ter um "
-              "sucessor que o viola. Esse estado poderia ser inalcançável. Para demonstrar "
-              "a hipoglicemia, o BMC procura um traço que comece na inicialização."),
+        mo.md("Só falha a preservação. Uma transição a partir de um estado inalcançável "
+              "também poderia refutá-la. Para provar a hipoglicemia procuramos uma "
+              "execução a partir da inicialização."),
         mo.md(f"### Primeira violação em $k={k6}$\n"
               f"O BMC deu `unsat` de 0 a {k6-1} transições e `sat` em {k6}. "
-              "Os valores são arredondados a três casas apenas na apresentação."),
+              "Usamos três casas decimais ou a fração exata se o arredondamento ocultar uma descida abaixo do limiar."),
         tabela_traco(traco6, tempo=True, gp=_gp),
-        mo.md(f"Em $k={_j}$, $G_p$ passa de {_valor(_gp[_j-1])} para {_valor(_gp[_j])}, abaixo de "
-              f"{P6['Ls']}. A glicose atual ainda é {_valor(traco6[_j]['G'])}. "
+        mo.md(f"Em $k={_j}$, $G_p$ passa de {valor_leitura(_gp[_j-1])} para {valor_leitura(_gp[_j])}, abaixo de "
+              f"{P6['Ls']}. A glicose atual ainda é {valor_leitura(traco6[_j]['G'])}. "
               f"Em $k={_s}$ a bomba entra em SUSP e reinicia o relógio no mesmo instante. "
-              f"A infusão cessa, mas restam {_valor(traco6[_s]['I'])} U de insulina ativa. "
-              f"Enquanto a insulina desce para {_valor(_fim['I'])} U, a glicose cai para "
-              f"{_valor(_fim['G'])} mg/dL, abaixo de 70.")
+              f"A infusão cessa, mas restam {valor_leitura(traco6[_s]['I'])} U de insulina ativa. "
+              f"Enquanto a insulina desce para {valor_leitura(_fim['I'])} U, a glicose cai para "
+              f"{valor_leitura(_fim['G'])} mg/dL, abaixo de 70.")
     ])
-    return P6, k6, modelo6, provas6, traco6
 
 
 @app.cell(hide_code=True)
@@ -856,15 +824,78 @@ def _():
     toda a entrada em SUSP continua a ocorrer com $G_p<90$. Assim, a prova
     da alínea 4 mantém $G\leq212$ e exclui também a entrada em ALARME.
     """)
-    return
 
 
 @app.cell(hide_code=True)
 def _():
-    # [LLM] Referências e registo das contribuições.
+    # [LLM] Protocolo da experiência de escalabilidade.
     mo.md(r"""
-    **Referências.** Enunciado do TP4.1, «O sistema», R1–R5, «Como testar/validar» e «Notas técnicas»,
-    e Capítulo 5, *Sistemas Híbridos*, exemplo do termóstato e `cap5_termostato_backend.py`.
+    ## 7. Eficiência e escalabilidade do BMC
+
+    Medimos três chamadas de `bmc` por profundidade com `perf_counter` para
+    $G\geq70$ no modelo original. Sem violação, cada chamada testa $K+1$
+    comprimentos. Os tempos incluem a construção das fórmulas e a resolução.
+
+    Cada chamada usa um novo solver Z3 com parâmetros predefinidos, sem
+    semente explícita nem limite de tempo. O processo Python é partilhado,
+    pelo que as caches podem influenciar os tempos. Usamos a mediana
+    para reduzir a influência de uma medição atípica.
+    """)
+
+
+@app.cell
+def _(modelo):
+    # [LLM] Medições em segundos e interpretação calculada na execução.
+    import platform as _pl
+    from importlib.metadata import version as _versao
+    from statistics import median as _mediana
+    from time import perf_counter as _relogio
+
+    _ambiente = (f"{_pl.system()} {_pl.machine()} · Python {_pl.python_version()} · "
+                 f"Marimo {_versao('marimo')} · pySMT {_versao('pysmt')} · Z3 {_versao('z3-solver')}")
+    _linhas = ["| K | Resultado | 1 (s) | 2 (s) | 3 (s) | Mediana (s) |", "|---|---|---|---|---|---|"]
+    _medianas = {}
+    for _k in (5, 10, 15):
+        _tempos = []
+        for _ in range(3):
+            _inicio = _relogio()
+            _erro = bmc(modelo, lambda x: x["G"] >= Real(70), _k)
+            _tempos.append(_relogio() - _inicio)
+            if _erro is not None:
+                raise RuntimeError(f"Contraexemplo inesperado em k={_erro[0]} para K={_k}.")
+        _medianas[_k] = _mediana(_tempos)
+        _valores = " | ".join(f"{t:.4f}" for t in [*_tempos, _medianas[_k]])
+        _linhas.append(f"| {_k} | unsat | {_valores} |")
+
+    _razao = _medianas[15] / _medianas[5]
+    _analise = (f"Para K = 15, a mediana foi {_razao:.1f} vezes a obtida para K = 5. "
+                "Cada novo passo acrescenta variáveis e restrições. Esta comparação "
+                "exploratória não determina a complexidade assintótica do BMC.")
+    mo.vstack([mo.md(_ambiente), mo.md("\n".join(_linhas)), mo.md(_analise)])
+
+
+@app.cell(hide_code=True)
+def _():
+    # [LLM] Síntese, reprodução, fontes e registo das contribuições.
+    mo.md(r"""
+    ## Conclusão
+
+    Com $L_s=90$, o invariante garante $70\leq G\leq212$ e exclui ALARME para
+    qualquer número de transições. Após a refeição, a última leitura acima de 180
+    pode ocorrer aos 70 minutos e a recuperação é garantida aos 80.
+    Com $L_s=72$, o BMC encontra hipoglicemia em 10 transições.
+    Para os restantes parâmetros originais, 82 mg/dL é um limiar suficiente.
+
+    **Reprodução.** Com Python 3.14 ou superior, coloque `automato_pancreas.svg`
+    junto de `pancreas_artificial.py`. Execute `python -m pip install marimo pysmt z3-solver`
+    e `marimo edit pancreas_artificial.py`. As versões e os tempos constam da secção 7.
+    O Z3 pode escolher traços diferentes para a mesma consulta.
+
+    ## Referências e utilização de LLM
+
+    Enunciado do TP4.1 (R1–R5 e notas técnicas), Capítulo 5, *Sistemas Híbridos*
+    (termóstato e `cap5_termostato_backend.py`), regras gerais dos trabalhos
+    práticos de 2026/27 e *Uso de Ferramentas LLM*.
 
     | Secção | Contributo da LLM |
     |---|---|
@@ -875,10 +906,11 @@ def _():
     | Alínea 4.2 | Dedução do invariante, prova por modo e verificação das obrigações em pySMT. |
     | Alínea 5 | Pesquisa incremental, validação, tempo acumulado e demonstração do máximo. |
     | Alínea 6 | Verificação com limiar reduzido, interpretação do traço e dedução da condição suficiente. |
+    | Secção 7 | Protocolo experimental, medição do BMC e interpretação dos tempos. |
+    | Conjunto do notebook | Revisão da documentação, conclusão e instruções de reprodução. |
 
-    **Diálogo utilizado (código complementar)** — [ligação a inserir]
+    **Diálogo utilizado (código complementar)** — [https://chatgpt.com/share/6b34d759-7bb0-83eb-9fae-86d7bcc02048]
     """)
-    return
 
 
 if __name__ == "__main__":
