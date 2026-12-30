@@ -13,7 +13,7 @@ with app.setup:
     from pathlib import Path  # [LLM] Localização do diagrama junto do notebook.
     # [LLM] R1 — pySMT e domínio dos modos.
     from fractions import Fraction
-    from pysmt.shortcuts import And, Equals, Int, Ite, Not, Or, Real, Solver, Symbol
+    from pysmt.shortcuts import And, Equals, Implies, Int, Ite, Not, Or, Real, Solver, Symbol
     from pysmt.exceptions import SolverReturnedUnknownResultError  # [LLM] R2
     from pysmt.typing import INT, REAL
     MODOS = tuple(Int(i) for i in range(4))
@@ -25,7 +25,7 @@ def _():
     # [LLM] Apresentação do modelo a partir do enunciado.
     mo.md(r"""
     # TP4 · Exercício 1 — Pâncreas artificial
-    *Lógica Computacional · Versão 0.5*
+    *Lógica Computacional · Versão 0.6*
 
     ## 1. Autómato híbrido
 
@@ -509,6 +509,146 @@ def _():
 
 @app.cell(hide_code=True)
 def _():
+    # [LLM] R3 — evolução de Gp e origem dos limites.
+    mo.md(r"""
+    ### 4.2. Invariante indutivo para as duas propriedades
+
+    A glicose prevista inclui o efeito da insulina ativa. Seguindo a pista do
+    enunciado, substituímos as equações de Euler em $G_p'=G'-\frac ab I'$.
+
+    $$
+    \begin{aligned}
+    G_p' &= G+\Delta(r-aI)-\frac ab\left(I+\Delta(u-bI)\right)\\
+         &= G-\frac ab I+\Delta r-\Delta aI-\Delta\frac ab u+\Delta aI\\
+         &= G_p+\Delta\left(r-\frac ab u\right).
+    \end{aligned}
+    $$
+
+    Os termos em $\Delta aI$ anulam-se. Com $0\leq r\leq1{,}2$, basta conhecer
+    o modo para limitar a variação em cada passo.
+
+    | Transição | $G_p'-G_p$ | Variação possível |
+    |---|---|---|
+    | BASAL | $10r-4$ | $[-4,8]$ |
+    | BOLUS | $10r-12$ | $[-12,0]$ |
+    | SUSP | $10r$ | $[0,12]$ |
+    | Salto discreto | $0$ | $G$ e $I$ mantêm-se |
+
+    **Insulina ativa.** Como $0\leq u\leq3$, temos $0\leq I'\leq0{,}5I+30$
+    para $I\geq0$. O limite $I\leq60$ preserva-se porque $0{,}5\times60+30=60$.
+    Assim, $G_p\leq G=G_p+0{,}4I\leq G_p+24$.
+
+    **Limite inferior.** Em BASAL e BOLUS só pode decorrer tempo se $G_p\geq90$.
+    A maior descida possível é 12, em BOLUS. Logo, $G_p'\geq90-12=78$.
+    Em SUSP, $G_p$ nunca diminui. Basta, portanto, conservar $G_p\geq70$.
+
+    **Limite superior.** Antes de um passo em BASAL, $G_p\leq G\leq180$,
+    pois uma leitura mais alta obrigaria a um salto. Assim, $G_p'\leq180+8=188$.
+    Em BOLUS, $G_p$ nunca aumenta. Falta justificar este limite em SUSP.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    # [LLM] Condição temporal de SUSP e prova de preservação.
+    mo.md(r"""
+    **Porquê relacionar a suspensão com o relógio?** Em SUSP, com $G_p=188$,
+    $I=0$, $t=0$ e $r=1{,}2$, um passo daria $G_p'=200$. Os limites anteriores
+    admitem esse estado, embora a entrada em SUSP exija $G_p<90$ e reponha
+    $t=0$. Como $G_p$ cresce no máximo $1{,}2$ por minuto, conservamos a condição
+
+    $$G_p\leq90+1{,}2t \quad\Longrightarrow\quad
+      G_p'\leq90+1{,}2t+1{,}2\Delta=90+1{,}2t'.$$
+
+    Pela urgência, só podemos avançar em SUSP se $G\leq100$ ou $t<30$.
+
+    - Se $G\leq100$, então $G_p'\leq100+12=112$.
+    - Se $t<30$, então $G_p'<90+1{,}2\times30+12=138$.
+
+    Ambos os casos preservam $G_p\leq188$. Reunimos as condições no invariante
+
+    $$
+    \begin{aligned}
+    \mathrm{Inv}(X)\equiv{}& 0\leq I\leq60\ \land\ 70\leq G_p\leq188\\
+    &{}\land m\neq\mathrm{ALARME}\\
+    &{}\land(m=\mathrm{SUSP}\Rightarrow G_p\leq90+1{,}2t).
+    \end{aligned}
+    $$
+
+    **Inicialização.** Em BASAL, $0\leq I\leq20$ e
+    $100-0{,}4\times20=92\leq G_p\leq180$. A condição de SUSP não se aplica.
+
+    **Preservação e segurança.** Os passos de Euler preservam os limites acima
+    e mantêm o modo. Os saltos preservam $G$ e $I$, e cada entrada em SUSP
+    estabelece a condição do relógio. Como $70\leq G\leq188+24=212$,
+    a guarda $G<50\lor G>300$ é falsa. Incluímos $m\neq\mathrm{ALARME}$ para
+    excluir estados que já estão em ALARME. A prova evita circularidade
+    ao verificar que começamos em BASAL e que nenhum salto a partir de
+    um estado que satisfaz o invariante pode entrar em ALARME.
+    """)
+    return
+
+
+@app.function
+def cria_invariante(P):
+    # [LLM] R3 — limites deduzidos para os parâmetros originais.
+    d, a, b, ub, uB, rmax, Ls = (
+        Fraction(P[k]) for k in ("Delta", "a", "b", "ub", "uB", "rmax", "Ls"))
+    Imax = uB / b
+    Gpmax = 180 + d * (rmax - (a / b) * ub)
+
+    def inv(X):
+        Gp = X["G"] - Real(a / b) * X["I"]
+        return And(X["I"] >= Real(0), X["I"] <= Real(Imax),
+                   Gp >= Real(70), Gp <= Real(Gpmax), Not(Equals(X["m"], ALARME)),
+                   Implies(Equals(X["m"], SUSP), Gp <= Real(Ls) + Real(rmax) * X["t"]))
+    return inv
+
+
+@app.function
+def e_invariante(modelo, inv):
+    # [LLM] R3 — procurar uma refutação de cada obrigação, em separado.
+    estado, init, trans = modelo
+    X, Y = estado(0), estado(1)
+    consultas = {
+        "Inicialização": And(init(X), Not(inv(X))),
+        "Preservação": And(inv(X), trans(X, Y), Not(inv(Y))),
+        "Implicação de G ≥ 70": And(inv(X), X["G"] < Real(70)),
+        "Implicação de modo ≠ ALARME": And(inv(X), Equals(X["m"], ALARME)),
+    }
+    resultados = {}
+    for nome, formula in consultas.items():
+        with Solver(name="z3") as s:
+            s.add_assertion(formula)
+            try:
+                resultados[nome] = "sat" if s.solve() else "unsat"
+            except SolverReturnedUnknownResultError:
+                resultados[nome] = "unknown"
+    return resultados
+
+
+@app.cell
+def _(P, modelo):
+    # [LLM] Resultados das quatro consultas para o mesmo invariante.
+    inv = cria_invariante(P)
+    provas = e_invariante(modelo, inv)
+    _linhas = ["| Obrigação | Pesquisa de contraexemplo |", "|---|---|"]
+    _linhas.extend(f"| {nome} | {res} |" for nome, res in provas.items())
+    if "sat" in provas.values():
+        _conclusao = "Existe uma refutação de pelo menos uma obrigação. A prova falhou."
+    elif "unknown" in provas.values():
+        _conclusao = "Pelo menos uma consulta foi inconclusiva. A prova ficou em aberto."
+    else:
+        _conclusao = ("Todas as refutações deram **unsat**. Por indução, em qualquer "
+                      "estado alcançável, $G ≥ 70$ e o modo ALARME é inalcançável, "
+                      "sem limite no número de transições.")
+    mo.md("\n".join(_linhas) + "\n\n" + _conclusao)
+    return inv, provas
+
+
+@app.cell(hide_code=True)
+def _():
     # [LLM] Referências e registo das contribuições.
     mo.md(r"""
     **Referências.** Enunciado do TP4.1, «O sistema», R1–R3, «Como testar/validar» e «Notas técnicas»,
@@ -520,6 +660,7 @@ def _():
     | Alínea 2 | Formulação do FOTS, implementação em pySMT e testes locais com Z3. |
     | Alínea 3 | BMC incremental, validação numérica, apresentação dos traços e interpretação dos resultados. |
     | Alínea 4.1 | Formulação e implementação da indução direta, validação e interpretação dos contraexemplos. |
+    | Alínea 4.2 | Dedução do invariante, prova por modo e verificação das obrigações em pySMT. |
 
     **Diálogo utilizado (código complementar)** — [ligação a inserir]
     """)
