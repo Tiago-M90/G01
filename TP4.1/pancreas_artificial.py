@@ -25,7 +25,7 @@ def _():
     # [LLM] Apresentação do modelo a partir do enunciado.
     mo.md(r"""
     # TP4 · Exercício 1 — Pâncreas artificial
-    *Lógica Computacional · Versão 0.6*
+    *Lógica Computacional · Versão 0.8*
 
     ## 1. Autómato híbrido
 
@@ -356,12 +356,26 @@ def valida_traco(traco, P, *, exigir_init=True):
 
 
 @app.function
-def tabela_traco(traco):
-    # [LLM] Valores exatos, incluindo a entrada associada a cada cópia.
+def tabela_traco(traco, *, tempo=False, gp=None):
+    # [LLM] Só os avanços positivos de t contribuem para o tempo físico.
     nomes = ("BASAL", "BOLUS", "SUSP", "ALARME")
-    linhas = ["| k | Modo | G | I | t | r |", "|---|---|---|---|---|---|"]
+    colunas = ["k", "Modo", "G", "I", "t", "r"]
+    if gp is not None:
+        colunas.append("Gp")
+    if tempo:
+        colunas.append("Tempo (min)")
+    linhas = ["| " + " | ".join(colunas) + " |", "|---" * len(colunas) + "|"]
+    minutos = 0
     for i, x in enumerate(traco):
-        linhas.append(f"| {i} | {nomes[x['m']]} | {x['G']} | {x['I']} | {x['t']} | {x['r']} |")
+        valores = [i, nomes[x["m"]], x["G"], x["I"], x["t"], x["r"]]
+        if gp is not None:
+            # Na alínea 6 as frações podem ser longas. Só a apresentação é arredondada.
+            valores[2:] = [f"{float(v):.3f}".replace(".", ",") for v in (*valores[2:], gp[i])]
+        if tempo:
+            if i:
+                minutos += max(0, x["t"] - traco[i-1]["t"])
+            valores.append(minutos)
+        linhas.append("| " + " | ".join(map(str, valores)) + " |")
     return mo.md("\n".join(linhas))
 
 
@@ -649,9 +663,207 @@ def _(P, modelo):
 
 @app.cell(hide_code=True)
 def _():
+    # [LLM] R4 — condição de permanência e critério de paragem.
+    mo.md(r"""
+    ## 5. Vivacidade limitada após uma refeição
+
+    Partimos de BOLUS com $(G,I,t)=(210,0,0)$ e limitamos cada entrada a
+    $0\leq r_i\leq0{,}5$. Mantemos a relação de transição da alínea 2.
+    Procuramos o maior $k$ para o qual existe um traço que satisfaz
+
+    $$\mathsf I_{\rm ref}(X_0)\land
+      \bigwedge_{i=0}^{k-1}\mathsf T(X_i,X_{i+1})\land
+      \bigwedge_{i=0}^{k}(G_i>180).$$
+
+    No BMC da alínea 3 testávamos uma violação no último estado. Agora
+    conservamos $G>180$ em **todos** os estados do prefixo e testamos a
+    leitura seguinte sem fixar os valores de $r$. Ao primeiro `unsat`,
+    nenhum traço mais longo é possível, pois teria de conter esse prefixo.
+    Retiramos só a última condição $G>180$ para obter, na mesma execução,
+    o prefixo máximo e a primeira leitura de recuperação.
+    """)
+    return
+
+
+@app.function
+def vivacidade_limitada(P5):
+    # [LLM] R4 — reutilizar a transição do FOTS com a inicialização pós-refeição.
+    estado, _, trans = cria_modelo(P5)
+    X = [estado(0)]
+    x = X[0]
+    with Solver(name="z3") as s:
+        s.add_assertion(And(Equals(x["m"], BOLUS), Equals(x["G"], Real(210)),
+                            Equals(x["I"], Real(0)), Equals(x["t"], Real(0))))
+        try:
+            while True:
+                s.add_assertion(X[-1]["G"] > Real(180))
+                X.append(estado(len(X)))
+                s.add_assertion(trans(X[-2], X[-1]))
+                s.push()
+                s.add_assertion(X[-1]["G"] > Real(180))
+                continua = s.solve()
+                s.pop()
+                if not continua:
+                    break
+            # Só retiramos G > 180 na última leitura, conservando a transição.
+            if not s.solve():
+                raise RuntimeError("Não existe uma leitura seguinte para o prefixo.")
+            completo = extrai_traco(s, X)
+        except SolverReturnedUnknownResultError as erro:
+            raise RuntimeError(f"Pesquisa inconclusiva (unknown) em k={len(X)-1}") from erro
+    traco = completo[:-1]
+    n = sum(y["t"] > x["t"] for x, y in zip(traco, traco[1:]))
+    return len(traco) - 1, n, traco, completo[-1]
+
+
+@app.cell
+def _(P):
+    # [LLM] Validação independente do cenário, incluindo a leitura de recuperação.
+    P5 = dict(P, rmax="0.5")
+    k5, n5, traco5, recuperacao = vivacidade_limitada(P5)
+    _x = traco5[0]
+    assert (_x["m"], _x["G"], _x["I"], _x["t"]) == (1, 210, 0, 0)
+    assert valida_traco(traco5 + [recuperacao], P5, exigir_init=False)
+    assert all(x["G"] > 180 for x in traco5) and recuperacao["G"] <= 180
+    assert recuperacao["t"] == traco5[-1]["t"] + P5["Delta"]
+    _min = n5 * P5["Delta"]
+    mo.vstack([
+        mo.md(f"### Traço máximo acima de 180 mg/dL\n"
+              f"**{k5} transições** ({len(traco5)} estados), das quais **{n5} temporizadas**. "
+              f"A pesquisa deu `sat` para $k={k5}$ e `unsat` para $k={k5+1}$."),
+        tabela_traco(traco5, tempo=True),
+        mo.md(f"**Última leitura acima de 180** aos {_min} min, com $G={traco5[-1]['G']}$. "
+              f"**Primeira leitura de recuperação** aos {_min + P5['Delta']} min, "
+              f"com $G={recuperacao['G']}$. Esta última leitura fica fora da tabela. "
+              "A entrada da última linha é usada no passo que conduz à recuperação.")
+    ])
+    return P5, k5, n5, recuperacao, traco5
+
+
+@app.cell(hide_code=True)
+def _():
+    # [LLM] Justificação do máximo em tempo físico, independente do comprimento.
+    mo.md(r"""
+    ### Porque é este o pior caso em minutos?
+
+    O limite $I\leq60$ mantém-se, pois $I$ começa em zero e a dinâmica é a mesma.
+    Enquanto $G>180$, temos $G_p=G-0{,}4I>156$, o que exclui a suspensão.
+    Em BASAL, a guarda de entrada em BOLUS está então ativa. Assim, o tempo
+    só avança em BOLUS, onde $G_p'-G_p=10r-12\leq-7$. Como $G_p$ começa
+    em 210 e os saltos o preservam, $G\leq210+24=234$, excluindo o alarme.
+
+    Aos 30 e aos 60 minutos, o fim de BOLUS obriga a passar para BASAL.
+    A glicose ainda elevada força o regresso imediato a BOLUS, com reset
+    de $t$. Estes quatro saltos não consomem tempo. Contamos um passo
+    temporizado sempre que $t'>t$.
+
+    Após $n$ passos temporizados, $G\leq210-7n+24$. Com oito passos,
+    $G\leq178$. Logo, nenhum traço pode manter $G>180$ na oitava leitura
+    após a refeição. O traço apresentado atinge sete passos, provando o máximo.
+    A amostragem só permite situar a passagem pelo limiar entre as duas leituras.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    # [LLM] R5 — experiência com o limiar de suspensão reduzido.
+    mo.md(r"""
+    ## 6. Suspensão com $L_s=72$
+
+    Retomamos a inicialização em BASAL e $0\leq r\leq1{,}2$. Alteramos apenas
+    $L_s$ no controlador e testamos o **mesmo invariante** da alínea 4,
+    incluindo a condição $G_p\leq90+1{,}2t$ em SUSP.
+    """)
+    return
+
+
+@app.cell
+def _(K, P, inv, provas):
+    # [LLM] Comparação das consultas de refutação e validação independente do erro.
+    P6 = dict(P, Ls=72)
+    modelo6 = cria_modelo(P6)
+    provas6 = e_invariante(modelo6, inv)
+    if "unknown" in provas6.values():
+        raise RuntimeError(f"Verificação inconclusiva do invariante. {provas6}")
+    assert provas6["Preservação"] == "sat"
+    _linhas = ["| Obrigação | Ls = 90 | Ls = 72 |", "|---|---|---|"]
+    _linhas.extend(f"| {nome} | {provas[nome]} | {res} |" for nome, res in provas6.items())
+
+    _erro = bmc(modelo6, lambda x: x["G"] >= Real(70), K)
+    assert _erro is not None, f"Sem violação até {K} transições."
+    k6, traco6 = _erro
+    assert len(traco6) == k6 + 1 and valida_traco(traco6, P6)
+    assert all(x["G"] >= 70 for x in traco6[:-1]) and traco6[-1]["G"] < 70
+    _c = Fraction(P6["a"]) / Fraction(P6["b"])
+    _gp = [x["G"] - _c * x["I"] for x in traco6]
+    _j = next(i for i, g in enumerate(_gp) if g < P6["Ls"])
+    _s = next(i for i, x in enumerate(traco6) if x["m"] == SUSP.constant_value())
+    _fim = traco6[-1]
+
+    def _valor(v):
+        return f"{float(v):.3f}".replace(".", ",")
+
+    mo.vstack([
+        mo.md("\n".join(_linhas)),
+        mo.md("A preservação falha. Um estado que satisfaz o invariante pode ter um "
+              "sucessor que o viola. Esse estado poderia ser inalcançável. Para demonstrar "
+              "a hipoglicemia, o BMC procura um traço que comece na inicialização."),
+        mo.md(f"### Primeira violação em $k={k6}$\n"
+              f"O BMC deu `unsat` de 0 a {k6-1} transições e `sat` em {k6}. "
+              "Os valores são arredondados a três casas apenas na apresentação."),
+        tabela_traco(traco6, tempo=True, gp=_gp),
+        mo.md(f"Em $k={_j}$, $G_p$ passa de {_valor(_gp[_j-1])} para {_valor(_gp[_j])}, abaixo de "
+              f"{P6['Ls']}. A glicose atual ainda é {_valor(traco6[_j]['G'])}. "
+              f"Em $k={_s}$ a bomba entra em SUSP e reinicia o relógio no mesmo instante. "
+              f"A infusão cessa, mas restam {_valor(traco6[_s]['I'])} U de insulina ativa. "
+              f"Enquanto a insulina desce para {_valor(_fim['I'])} U, a glicose cai para "
+              f"{_valor(_fim['G'])} mg/dL, abaixo de 70.")
+    ])
+    return P6, k6, modelo6, provas6, traco6
+
+
+@app.cell(hide_code=True)
+def _():
+    # [LLM] R5 — margem suficiente para o passo de Euler mais desfavorável.
+    mo.md(r"""
+    ### Que margem deve deixar o controlador?
+
+    Pela urgência, um passo com infusão só começa com $G_p\geq L_s$.
+    Para $r\geq0$, $0\leq u\leq u_B$, $a\geq0$ e $b,\Delta>0$, a maior
+    descida por passo ocorre com entrada nula e infusão máxima.
+
+    $$G_p'=G_p+\Delta\left(r-\frac ab u\right)
+      \geq L_s-\Delta\frac ab u_B.$$
+
+    Em SUSP, $G_p$ não diminui e os saltos preservam-no. Partindo de
+    $G_p\geq70$ e $I\geq0$, basta reservar acima de 70 a margem correspondente
+    à dose máxima $\Delta u_B$ multiplicada pelo fator $a/b$.
+
+    $$\boxed{L_s\geq70+\Delta\frac ab u_B}$$
+
+    Com $0<\Delta b\leq1$, a atualização $I'=(1-\Delta b)I+\Delta u$
+    preserva $I\geq0$. Logo, $G=G_p+(a/b)I\geq G_p\geq70$.
+
+    Aqui, a margem é $10\times0{,}4\times3=12$ mg/dL. **82 mg/dL é suficiente**.
+    O cálculo admite um passo em BOLUS mesmo junto do limiar, sem demonstrar
+    que esse estado seja alcançável. Por isso, não determina o mínimo seguro.
+    Com 72, até um passo em BASAL pode fazer $G_p$ descer de 72 para 68.
+
+    A relação garante a ausência de hipoglicemia e exclui o alarme por
+    $G<50$. Para excluir $G>300$ precisamos também do limite superior.
+    Mantendo os restantes parâmetros originais e $82\leq L_s\leq90$,
+    toda a entrada em SUSP continua a ocorrer com $G_p<90$. Assim, a prova
+    da alínea 4 mantém $G\leq212$ e exclui também a entrada em ALARME.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
     # [LLM] Referências e registo das contribuições.
     mo.md(r"""
-    **Referências.** Enunciado do TP4.1, «O sistema», R1–R3, «Como testar/validar» e «Notas técnicas»,
+    **Referências.** Enunciado do TP4.1, «O sistema», R1–R5, «Como testar/validar» e «Notas técnicas»,
     e Capítulo 5, *Sistemas Híbridos*, exemplo do termóstato e `cap5_termostato_backend.py`.
 
     | Secção | Contributo da LLM |
@@ -661,6 +873,8 @@ def _():
     | Alínea 3 | BMC incremental, validação numérica, apresentação dos traços e interpretação dos resultados. |
     | Alínea 4.1 | Formulação e implementação da indução direta, validação e interpretação dos contraexemplos. |
     | Alínea 4.2 | Dedução do invariante, prova por modo e verificação das obrigações em pySMT. |
+    | Alínea 5 | Pesquisa incremental, validação, tempo acumulado e demonstração do máximo. |
+    | Alínea 6 | Verificação com limiar reduzido, interpretação do traço e dedução da condição suficiente. |
 
     **Diálogo utilizado (código complementar)** — [ligação a inserir]
     """)
